@@ -111,9 +111,24 @@ class TestBuildReview:
         bare = self.build([finding("I0", "important")])["payload"]["body"].splitlines()[0]
         assert bare.endswith("jewzaam-reviews)")
 
+    def test_on_behalf_of_header(self):
+        b = self.build([finding("I0", "important")], doc={"schema_version": "1.2.3"}, on_behalf_of="someone")["payload"]["body"]
+        assert b.startswith("Automated review on behalf of @someone using [jewzaam-reviews](https://github.com/jewzaam/jewzaam-reviews) v1.2.3")
+
     def test_pending_vs_submit(self):
         assert "event" not in self.build([finding("I0", "important")])["payload"]
         assert self.build([finding("I0", "important")], submit=True)["payload"]["event"] == "COMMENT"
+
+    def test_clean_result_is_posted(self):
+        r = self.build([finding("S0", "suggestion"), finding("S1", "suggestion")], doc={"run_id": "r9"})
+        assert not r["empty"] and r["posted"] == 0 and r["payload"]["comments"] == []
+        assert "no critical or important findings (found: 2 suggestion)" in r["payload"]["body"]
+        assert "review-run:r9" in r["payload"]["body"]
+        assert "no critical or important findings (found: no findings)" in self.build([])["payload"]["body"]
+
+    def test_clean_result_not_reposted_for_same_run(self):
+        assert self.build([], doc={"run_id": "r9"}, already_runs={"r9"})["empty"]
+        assert not self.build([], doc={"run_id": "r9"}, already_runs={"r8"})["empty"]
 
     def test_missing_block_refused(self):
         with pytest.raises(ValueError):
