@@ -218,6 +218,11 @@ def main(argv=None):
     res = json.loads(gh(["api", "-X", "POST", f"{base}/reviews", "--input", "-"], json.dumps(rv["payload"])))
     state = "submitted as COMMENT" if a.submit else "PENDING (only you see it; submit it on GitHub)"
     print(f"Posted {rv['posted']} finding(s), review {state}: {res.get('html_url')}")
+    if not a.submit:
+        # GitHub's web submit box is a browser-local draft that starts empty and replaces the review body on submit;
+        # inline comments are stored with the review and survive. So hand the summary over for pasting.
+        print("\nThe web submit box replaces this summary with its own (empty) text. Paste this into it before submitting:\n")
+        print(rv["payload"]["body"])
     return 0
 
 

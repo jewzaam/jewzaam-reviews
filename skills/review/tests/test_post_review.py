@@ -179,10 +179,12 @@ class TestMain:
     def test_post_pending_and_submit(self, env, capsys):
         calls, _ = env
         assert pr.main(["--pr", self.URL]) == 0
-        assert "PENDING" in capsys.readouterr().out
+        out = capsys.readouterr().out
+        assert "PENDING" in out and "Paste this" in out and "Summary: 1 finding(s) posted" in out
         assert "event" not in json.loads(calls[-1][1])
         assert pr.main(["--pr", self.URL, "--submit"]) == 0
         assert json.loads(calls[-1][1])["event"] == "COMMENT"
+        assert "Paste this" not in capsys.readouterr().out
 
     def test_pr_defaults_to_current_branch(self, env, capsys, monkeypatch):
         calls, _ = env
