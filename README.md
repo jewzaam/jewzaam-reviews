@@ -217,7 +217,7 @@ python skills/review/scripts/post-review.py --pr https://github.com/<owner>/<rep
     [--findings Findings-review.json] [--min critical|important] [--commit <sha>] [--on-behalf-of <login>] [--submit] [--dry-run]
 ```
 
-- Comment text is each finding's block from the `.md` next to the JSON, verbatim, plus a hidden marker; findings already on the PR (by marker) are skipped, so re-running is safe. Findings that cannot be anchored to a changed line go into the review body. Suggestions are never posted.
+- Comment text is each finding's block from the `.md` next to the JSON, verbatim, plus a hidden marker; findings already on the PR (by marker) are skipped, so re-running is safe. Only markers written by the `gh` user or the `--on-behalf-of` account count, so nobody else can hide a finding by pasting one. Findings that cannot be anchored to a changed line go into the review body. Suggestions are never posted.
 - The review is left **pending** by default: only you see it on GitHub until you submit it. `--submit` posts it as a plain COMMENT review. It never approves or requests changes.
 - With no critical or important findings it still posts a review saying so, with the counts of what was found: a clean result is information. Re-running the same review run does not post it twice.
 - `--on-behalf-of <login>`: when the `gh` user posting is not the person the review is for (for example an agent account), the header names that person.

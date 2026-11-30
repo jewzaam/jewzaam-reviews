@@ -202,8 +202,12 @@ def main(argv=None):
         print(f"warning: PR head is {head[:7]} but the review was made against {a.commit[:7]}; "
               "line anchors refer to the reviewed commit", file=sys.stderr)
     diff = gh(["api", "-H", "Accept: application/vnd.github.v3.diff", base])
+    # only markers this poster (or the person it posts for) wrote count: anyone else could forge one to hide a finding
+    trusted = {json.loads(gh(["api", "user"]))["login"].lower()} | ({a.on_behalf_of.lower()} if a.on_behalf_of else set())
     already, runs = set(), set()
     for item in _pages(gh(["api", "--paginate", f"{base}/comments"])) + _pages(gh(["api", "--paginate", f"{base}/reviews"])):
+        if str((item.get("user") or {}).get("login") or "").lower() not in trusted:
+            continue
         already.update(re.findall(r"review-finding:(\w+)", str(item.get("body") or "")))
         runs.update(re.findall(r"review-run:(\w+)", str(item.get("body") or "")))
     try:
