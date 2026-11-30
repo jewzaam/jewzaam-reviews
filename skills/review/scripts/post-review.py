@@ -223,7 +223,7 @@ def main(argv=None):
         # (https://github.com/orgs/community/discussions/188646); the classic experience loads the body.
         # inline comments are stored with the review and survive. So hand the summary over for pasting.
         print("\nGitHub's new PR experience opens the submit box empty and replaces this summary with it. Submit from the"
-              "\nclassic experience (it shows the summary), or paste this into the box before submitting:\n")
+              "\nclassic experience (it shows the summary). Paste this into the box if you submit from the new one:\n")
         print(rv["payload"]["body"])
     return 0
 
