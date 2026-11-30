@@ -88,11 +88,6 @@ class TestBuildReview:
                        min_sev="critical")
         assert r["posted"] == 1 and len(r["payload"]["comments"]) == 1
 
-    def test_already_posted_skipped(self):
-        r = self.build([finding("I0", "important")], already={"hI0"})
-        assert r["posted"] == 0 and r["skipped"] == 1
-        assert "1 already on this PR" in r["payload"]["body"]
-
     def test_anchoring(self):
         r = self.build([finding("I0", "important", line="2-4"),
                         finding("I1", "important", line="99-4"),
@@ -101,7 +96,7 @@ class TestBuildReview:
         assert c[0]["start_line"] == 2 and c[0]["line"] == 4 and c[0]["start_side"] == "RIGHT"
         assert c[1]["line"] == 4 and "start_line" not in c[1]
         assert len(c) == 2 and "### C0: Crit" in r["payload"]["body"]  # unanchorable -> body
-        assert "review-finding:hI0" in c[0]["body"] and c[0]["body"].startswith("### I0:")
+        assert c[0]["body"].startswith("### I0:") and "<!--" not in c[0]["body"] + r["payload"]["body"]
 
     def test_header(self):
         r = self.build([finding("I0", "important")], doc={"schema_version": "1.2.3", "run_id": "r9"}, sha="abcdef123")
@@ -121,14 +116,10 @@ class TestBuildReview:
 
     def test_clean_result_is_posted(self):
         r = self.build([finding("S0", "suggestion"), finding("S1", "suggestion")], doc={"run_id": "r9"})
-        assert not r["empty"] and r["posted"] == 0 and r["payload"]["comments"] == []
+        assert r["posted"] == 0 and r["payload"]["comments"] == []
         assert "no critical or important findings (found: 2 suggestion)" in r["payload"]["body"]
-        assert "review-run:r9" in r["payload"]["body"]
+        assert "(run r9)" in r["payload"]["body"] and "<!--" not in r["payload"]["body"]
         assert "no critical or important findings (found: no findings)" in self.build([])["payload"]["body"]
-
-    def test_clean_result_not_reposted_for_same_run(self):
-        assert self.build([], doc={"run_id": "r9"}, already_runs={"r9"})["empty"]
-        assert not self.build([], doc={"run_id": "r9"}, already_runs={"r8"})["empty"]
 
     def test_missing_block_refused(self):
         with pytest.raises(ValueError):
@@ -140,12 +131,12 @@ class TestMain:
 
     @pytest.fixture
     def env(self, tmp_path, monkeypatch):
-        doc = {"schema_version": "1.0.0", "findings": [finding("I0", "important")]}
+        doc = {"schema_version": "1.0.0", "run_id": "r9", "findings": [finding("I0", "important")]}
         (tmp_path / "Findings-review.json").write_text(json.dumps(doc), encoding="utf-8")
         (tmp_path / "Findings-review.md").write_text(MD, encoding="utf-8")
         monkeypatch.chdir(tmp_path)
         calls = []
-        state = {"comments": [], "head": "a" * 40}
+        state = {"reviews": [], "head": "a" * 40}
 
         def fake(args, input_text=None):
             calls.append((args, input_text))
@@ -153,10 +144,8 @@ class TestMain:
                 return json.dumps({"html_url": "https://github.com/o/r/pull/1#pullrequestreview-1"})
             if any("diff" in x for x in args):
                 return DIFF
-            if args[-1].endswith("/comments"):
-                return json.dumps(state["comments"])
             if args[-1].endswith("/reviews"):
-                return "[]"
+                return json.dumps(state["reviews"])
             if args[-1] == "user":
                 return json.dumps({"login": "Me"})
             return json.dumps({"head": {"sha": state["head"]}})
@@ -171,20 +160,21 @@ class TestMain:
         assert "event" not in out and out["commit_id"] == "a" * 40 and len(out["comments"]) == 1
         assert not any("-X" in c[0] for c in calls)
 
-    def test_nothing_new(self, env, capsys):
-        _, state = env
-        state["comments"] = [{"body": "x <!-- review-finding:hI0 -->", "user": {"login": "me"}}]
+    def test_same_run_not_posted_twice(self, env, capsys):
+        calls, state = env
+        state["reviews"] = [{"body": "Review generated with x (run r9)", "user": {"login": "me"}}]
         assert pr.main(["--pr", self.URL]) == 0
-        assert "Nothing new" in capsys.readouterr().out
+        assert "already posted" in capsys.readouterr().out
+        assert not any("-X" in c[0] for c in calls)
 
-    def test_markers_from_others_are_ignored(self, env, capsys):
-        _, state = env
-        state["comments"] = [{"body": "<!-- review-finding:hI0 -->", "user": {"login": "pr-author"}}]
-        assert pr.main(["--pr", self.URL, "--dry-run"]) == 0
-        assert len(json.loads(capsys.readouterr().out)["comments"]) == 1
-        state["comments"][0]["user"]["login"] = "owner"
+    def test_run_tag_from_others_is_ignored(self, env, capsys):
+        calls, state = env
+        state["reviews"] = [{"body": "(run r9)", "user": {"login": "pr-author"}}]
+        assert pr.main(["--pr", self.URL]) == 0
+        assert "Posted" in capsys.readouterr().out
+        state["reviews"][0]["user"]["login"] = "owner"
         assert pr.main(["--pr", self.URL, "--on-behalf-of", "Owner"]) == 0
-        assert "Nothing new" in capsys.readouterr().out
+        assert "already posted" in capsys.readouterr().out
 
     def test_post_pending_and_submit(self, env, capsys):
         calls, _ = env
