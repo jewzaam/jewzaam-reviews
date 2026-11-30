@@ -219,11 +219,10 @@ def main(argv=None):
     state = "submitted as COMMENT" if a.submit else "PENDING (only you see it; submit it on GitHub)"
     print(f"Posted {rv['posted']} finding(s), review {state}: {res.get('html_url')}")
     if not a.submit:
-        # GitHub's new PR experience opens the submit box empty and replaces the review body with it on submit
-        # (https://github.com/orgs/community/discussions/188646); the classic experience loads the body.
-        # inline comments are stored with the review and survive. So hand the summary over for pasting.
-        print("\nGitHub's new PR experience opens the submit box empty and replaces this summary with it. Submit from the"
-              "\nclassic experience (it shows the summary). Paste this into the box if you submit from the new one:\n")
+        # GitHub's web submit box can open empty and replaces the review body with it on submit, in both the new and
+        # the classic PR page (https://github.com/orgs/community/discussions/188646); inline comments survive.
+        print("\nGitHub's web submit box can open empty and replace this summary with it on submit."
+              "\nPaste this into the box before submitting:\n")
         print(rv["payload"]["body"])
     return 0
 
