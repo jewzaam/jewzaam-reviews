@@ -78,7 +78,11 @@ def comment_body(f, md):
     return block + "\n\n" + marker(f["content_hash"])
 
 
-def build_review(doc, diff_lines, md, min_sev="important", already=frozenset(), sha="", submit=False):
+RUN_MARK = "<!-- review-run:{} -->"
+
+
+def build_review(doc, diff_lines, md, min_sev="important", already=frozenset(), sha="", submit=False,
+                 already_runs=frozenset(), on_behalf_of=""):
     """Return {payload, posted, skipped}. payload omits `event` (PENDING) unless submit."""
     keep = [f for f in doc.get("findings") or [] if f.get("severity") in RANK and RANK[f["severity"]] <= RANK[min_sev]]
     fresh = [f for f in keep if f["content_hash"] not in already]
@@ -104,22 +108,37 @@ def build_review(doc, diff_lines, md, min_sev="important", already=frozenset(), 
     ver = doc.get("schema_version")
     run = doc.get("run_id")
     head = "Review generated with [jewzaam-reviews](https://github.com/jewzaam/jewzaam-reviews)"
+    if on_behalf_of:  # posted by another account (e.g. an agent's): name the person it is for
+        head = f"Automated review on behalf of @{on_behalf_of} using [jewzaam-reviews](https://github.com/jewzaam/jewzaam-reviews)"
     if ver:
         head += f" v{ver}"
     if run:
         head += f" (run {run})"
     old = len(keep) - len(fresh)
-    lines = [head, f"Summary: {len(fresh)} finding(s) posted" + (f", {old} already on this PR" if old else "") + "."]
+    counts = {}
+    for f in doc.get("findings") or []:
+        counts[f.get("severity")] = counts.get(f.get("severity"), 0) + 1
+    found = ", ".join(f"{counts[k]} {k}" for k in ("critical", "important", "suggestion") if counts.get(k)) or "no findings"
+    if keep:
+        summary = f"Summary: {len(fresh)} finding(s) posted" + (f", {old} already on this PR" if old else "") + f" (found: {found})."
+    else:  # a clean result is information too: post it rather than nothing
+        shown = " or ".join(k for k in RANK if RANK[k] <= RANK[min_sev])
+        summary = f"Summary: no {shown} findings (found: {found})."
+    lines = [head, summary]
     if sha:
         lines.append(f"Commit: {sha[:7]}")
     for f in loose:
         lines.append("\n" + comment_body(f, md))  # not on a changed line: same block, in the review body
+    if run:
+        lines.append(RUN_MARK.format(run))
     payload = {"body": "\n".join(lines), "comments": comments}
     if sha:
         payload["commit_id"] = sha
     if submit:
         payload["event"] = "COMMENT"
-    return {"payload": payload, "posted": len(fresh), "skipped": old}
+    # nothing to post only when every finding is already on the PR, or this run's clean result already is
+    empty = (bool(keep) and not fresh) or (not keep and bool(run) and run in already_runs)
+    return {"payload": payload, "posted": len(fresh), "skipped": old, "empty": empty}
 
 
 def gh(args, input_text=None):
@@ -152,6 +171,8 @@ def main(argv=None):
     ap.add_argument("--findings", help="Findings-review*.json (default: the only one in the cwd); the .md next to it is required")
     ap.add_argument("--min", default="important", choices=list(RANK))
     ap.add_argument("--commit", help="commit the review was made against (default: PR head)")
+    ap.add_argument("--on-behalf-of", default="", metavar="LOGIN",
+                    help="GitHub login the review is for, when the gh user posting it is someone else (e.g. an agent account)")
     ap.add_argument("--submit", action="store_true", help="submit as a COMMENT review instead of leaving it pending")
     ap.add_argument("--dry-run", action="store_true", help="print the review payload JSON and post nothing")
     a = ap.parse_args(argv)
@@ -181,19 +202,20 @@ def main(argv=None):
         print(f"warning: PR head is {head[:7]} but the review was made against {a.commit[:7]}; "
               "line anchors refer to the reviewed commit", file=sys.stderr)
     diff = gh(["api", "-H", "Accept: application/vnd.github.v3.diff", base])
-    already = set()
+    already, runs = set(), set()
     for item in _pages(gh(["api", "--paginate", f"{base}/comments"])) + _pages(gh(["api", "--paginate", f"{base}/reviews"])):
         already.update(re.findall(r"review-finding:(\w+)", str(item.get("body") or "")))
+        runs.update(re.findall(r"review-run:(\w+)", str(item.get("body") or "")))
     try:
-        rv = build_review(doc, parse_diff(diff), md, a.min, already, sha, a.submit)
+        rv = build_review(doc, parse_diff(diff), md, a.min, already, sha, a.submit, runs, a.on_behalf_of)
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 2
     if a.dry_run:
         print(json.dumps(rv["payload"], indent=1))
         return 0
-    if not rv["posted"]:
-        print(f"Nothing new to post ({rv['skipped']} already on the PR).")
+    if rv["empty"]:
+        print(f"Nothing new to post ({rv['skipped']} finding(s) already on the PR, or this run's result already is).")
         return 0
     res = json.loads(gh(["api", "-X", "POST", f"{base}/reviews", "--input", "-"], json.dumps(rv["payload"])))
     state = "submitted as COMMENT" if a.submit else "PENDING (only you see it; submit it on GitHub)"
