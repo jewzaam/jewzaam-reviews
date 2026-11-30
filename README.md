@@ -219,7 +219,7 @@ python skills/review/scripts/post-review.py [--pr https://github.com/<owner>/<re
 
 - Comment text is each finding's block from the `.md` next to the JSON, verbatim (its id, such as `C0`, is in the heading). Findings that cannot be anchored to a changed line go into the review body. Suggestions are never posted. Nothing hidden is posted: no HTML comments or markers.
 - A review run is posted once: if a review by the `gh` user (or the `--on-behalf-of` account) already shows this run's visible `(run <id>)` header, nothing is posted.
-- The review is left **pending** by default: only you see it on GitHub until you submit it. `--submit` posts it as a plain COMMENT review. It never approves or requests changes.
+- The review is left **pending** by default: only you see it on GitHub until you submit it. `--submit` posts it as a plain COMMENT review. It never approves or requests changes. The web page's "Finish your review" box is a browser-only draft that replaces the review summary when you submit (the inline comments are kept), so the script prints the summary for you to paste into that box.
 - With no critical or important findings it still posts a review saying so, with the counts of what was found: a clean result is information.
 - `--on-behalf-of <login>`: when the `gh` user posting is not the person the review is for (for example an agent account), the header names that person.
 - `--pr` defaults to the PR of the current branch (`gh pr view`); with none it stops and asks for `--pr`.
