@@ -208,6 +208,20 @@ For example:
 REVIEW_ORCHESTRATOR_HARNESS=codex python <plugin-root>/orchestrator/cli.py --pr 42 --scoring simple
 ```
 
+## Posting findings to a PR
+
+`skills/review/scripts/post-review.py` posts a review's findings to a GitHub PR as one review with inline comments, as whichever user is logged into `gh` (no agent involved). Python stdlib plus the `gh` CLI only; runs on Windows and Linux.
+
+```
+python skills/review/scripts/post-review.py --pr https://github.com/<owner>/<repo>/pull/<n> \
+    [--findings Findings-review.json] [--min critical|important] [--commit <sha>] [--submit] [--dry-run]
+```
+
+- Comment text is each finding's block from the `.md` next to the JSON, verbatim, plus a hidden marker; findings already on the PR (by marker) are skipped, so re-running is safe. Findings that cannot be anchored to a changed line go into the review body. Suggestions are never posted.
+- The review is left **pending** by default: only you see it on GitHub until you submit it. `--submit` posts it as a plain COMMENT review. It never approves or requests changes.
+- `--commit` names the commit the review was made against (default: the PR head); a warning is printed if the PR has moved on.
+- `--dry-run` prints the payload and posts nothing. Requires `gh auth login`.
+
 ## Filename convention
 
 Two document types, two prefixes (`<scope>` is `pr-<N>` for PR reviews or a slug derived from guidance text):
