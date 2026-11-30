@@ -157,6 +157,8 @@ class TestMain:
                 return json.dumps(state["comments"])
             if args[-1].endswith("/reviews"):
                 return "[]"
+            if args[-1] == "user":
+                return json.dumps({"login": "Me"})
             return json.dumps({"head": {"sha": state["head"]}})
 
         monkeypatch.setattr(pr, "gh", fake)
@@ -171,8 +173,17 @@ class TestMain:
 
     def test_nothing_new(self, env, capsys):
         _, state = env
-        state["comments"] = [{"body": "x <!-- review-finding:hI0 -->"}]
+        state["comments"] = [{"body": "x <!-- review-finding:hI0 -->", "user": {"login": "me"}}]
         assert pr.main(["--pr", self.URL]) == 0
+        assert "Nothing new" in capsys.readouterr().out
+
+    def test_markers_from_others_are_ignored(self, env, capsys):
+        _, state = env
+        state["comments"] = [{"body": "<!-- review-finding:hI0 -->", "user": {"login": "pr-author"}}]
+        assert pr.main(["--pr", self.URL, "--dry-run"]) == 0
+        assert len(json.loads(capsys.readouterr().out)["comments"]) == 1
+        state["comments"][0]["user"]["login"] = "owner"
+        assert pr.main(["--pr", self.URL, "--on-behalf-of", "Owner"]) == 0
         assert "Nothing new" in capsys.readouterr().out
 
     def test_post_pending_and_submit(self, env, capsys):
