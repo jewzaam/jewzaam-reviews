@@ -4,7 +4,8 @@
 Runs as the user logged into `gh`; stdlib only. By default the review is left
 PENDING (the user submits it on GitHub); --submit posts it as a COMMENT review.
 Never APPROVE or REQUEST_CHANGES. critical and important only; suggestions never.
-Re-running skips findings whose hidden marker is already on the PR.
+No hidden markup: a run is not posted twice, judged by the visible "(run <id>)" in
+reviews this gh user (or the --on-behalf-of account) already posted.
 """
 
 import argparse
@@ -16,10 +17,6 @@ from pathlib import Path
 
 RANK = {"critical": 0, "important": 1}
 PR_RE = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/pull/(\d+)/?$")
-
-
-def marker(content_hash):
-    return f"<!-- review-finding:{content_hash} -->"
 
 
 def parse_diff(diff):
@@ -75,19 +72,14 @@ def comment_body(f, md):
     block = block_for(md, f["id"])
     if not block:
         raise ValueError(f"finding {f['id']} is not in the markdown; refusing to post a different text than the report")
-    return block + "\n\n" + marker(f["content_hash"])
+    return block
 
 
-RUN_MARK = "<!-- review-run:{} -->"
-
-
-def build_review(doc, diff_lines, md, min_sev="important", already=frozenset(), sha="", submit=False,
-                 already_runs=frozenset(), on_behalf_of=""):
-    """Return {payload, posted, skipped}. payload omits `event` (PENDING) unless submit."""
+def build_review(doc, diff_lines, md, min_sev="important", sha="", submit=False, on_behalf_of=""):
+    """Return {payload, posted}. payload omits `event` (PENDING) unless submit."""
     keep = [f for f in doc.get("findings") or [] if f.get("severity") in RANK and RANK[f["severity"]] <= RANK[min_sev]]
-    fresh = [f for f in keep if f["content_hash"] not in already]
     comments, loose = [], []
-    for f in fresh:
+    for f in keep:
         locs = f.get("locations") or []
         loc = next((x for x in locs if x.get("role") == "primary"), locs[0] if locs else None)
         r = line_range(loc.get("line")) if loc else None
@@ -113,14 +105,13 @@ def build_review(doc, diff_lines, md, min_sev="important", already=frozenset(), 
     if ver:
         head += f" v{ver}"
     if run:
-        head += f" (run {run})"
-    old = len(keep) - len(fresh)
+        head += " " + run_tag(run)
     counts = {}
     for f in doc.get("findings") or []:
         counts[f.get("severity")] = counts.get(f.get("severity"), 0) + 1
     found = ", ".join(f"{counts[k]} {k}" for k in ("critical", "important", "suggestion") if counts.get(k)) or "no findings"
     if keep:
-        summary = f"Summary: {len(fresh)} finding(s) posted" + (f", {old} already on this PR" if old else "") + f" (found: {found})."
+        summary = f"Summary: {len(keep)} finding(s) posted (found: {found})."
     else:  # a clean result is information too: post it rather than nothing
         shown = " or ".join(k for k in RANK if RANK[k] <= RANK[min_sev])
         summary = f"Summary: no {shown} findings (found: {found})."
@@ -129,16 +120,17 @@ def build_review(doc, diff_lines, md, min_sev="important", already=frozenset(), 
         lines.append(f"Commit: {sha[:7]}")
     for f in loose:
         lines.append("\n" + comment_body(f, md))  # not on a changed line: same block, in the review body
-    if run:
-        lines.append(RUN_MARK.format(run))
     payload = {"body": "\n".join(lines), "comments": comments}
     if sha:
         payload["commit_id"] = sha
     if submit:
         payload["event"] = "COMMENT"
-    # nothing to post only when every finding is already on the PR, or this run's clean result already is
-    empty = (bool(keep) and not fresh) or (not keep and bool(run) and run in already_runs)
-    return {"payload": payload, "posted": len(fresh), "skipped": old, "empty": empty}
+    return {"payload": payload, "posted": len(keep)}
+
+
+def run_tag(run_id):
+    """The visible header text that names a run; finding it on the PR means this run was already posted."""
+    return f"(run {run_id})"
 
 
 def gh(args, input_text=None):
@@ -202,24 +194,20 @@ def main(argv=None):
         print(f"warning: PR head is {head[:7]} but the review was made against {a.commit[:7]}; "
               "line anchors refer to the reviewed commit", file=sys.stderr)
     diff = gh(["api", "-H", "Accept: application/vnd.github.v3.diff", base])
-    # only markers this poster (or the person it posts for) wrote count: anyone else could forge one to hide a finding
-    trusted = {json.loads(gh(["api", "user"]))["login"].lower()} | ({a.on_behalf_of.lower()} if a.on_behalf_of else set())
-    already, runs = set(), set()
-    for item in _pages(gh(["api", "--paginate", f"{base}/comments"])) + _pages(gh(["api", "--paginate", f"{base}/reviews"])):
-        if str((item.get("user") or {}).get("login") or "").lower() not in trusted:
-            continue
-        already.update(re.findall(r"review-finding:(\w+)", str(item.get("body") or "")))
-        runs.update(re.findall(r"review-run:(\w+)", str(item.get("body") or "")))
     try:
-        rv = build_review(doc, parse_diff(diff), md, a.min, already, sha, a.submit, runs, a.on_behalf_of)
+        rv = build_review(doc, parse_diff(diff), md, a.min, sha, a.submit, a.on_behalf_of)
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 2
     if a.dry_run:
         print(json.dumps(rv["payload"], indent=1))
         return 0
-    if rv["empty"]:
-        print(f"Nothing new to post ({rv['skipped']} finding(s) already on the PR, or this run's result already is).")
+    run = doc.get("run_id")
+    # a run is posted once: look for its visible run tag in reviews by this poster (or the person it posts for) only
+    trusted = {json.loads(gh(["api", "user"]))["login"].lower()} | ({a.on_behalf_of.lower()} if a.on_behalf_of else set())
+    if run and any(str((r.get("user") or {}).get("login") or "").lower() in trusted and run_tag(run) in str(r.get("body") or "")
+                   for r in _pages(gh(["api", "--paginate", f"{base}/reviews"]))):
+        print(f"Run {run} is already posted on this PR; nothing posted.")
         return 0
     res = json.loads(gh(["api", "-X", "POST", f"{base}/reviews", "--input", "-"], json.dumps(rv["payload"])))
     state = "submitted as COMMENT" if a.submit else "PENDING (only you see it; submit it on GitHub)"
