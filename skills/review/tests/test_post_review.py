@@ -184,6 +184,27 @@ class TestMain:
         assert pr.main(["--pr", self.URL, "--submit"]) == 0
         assert json.loads(calls[-1][1])["event"] == "COMMENT"
 
+    def test_pr_defaults_to_current_branch(self, env, capsys, monkeypatch):
+        calls, _ = env
+        fake = pr.gh
+
+        def with_branch_pr(args, input_text=None):
+            if args[:2] == ["pr", "view"]:
+                return self.URL + "\n"
+            return fake(args, input_text)
+
+        monkeypatch.setattr(pr, "gh", with_branch_pr)
+        assert pr.main(["--dry-run"]) == 0
+        assert json.loads(capsys.readouterr().out)["commit_id"] == "a" * 40
+
+    def test_no_pr_for_branch_requires_flag(self, env, capsys, monkeypatch):
+        def none(args, input_text=None):
+            raise RuntimeError('no pull requests found for branch "x"')
+
+        monkeypatch.setattr(pr, "gh", none)
+        assert pr.main(["--dry-run"]) == 2
+        assert "pass --pr" in capsys.readouterr().err
+
     def test_commit_warning(self, env, capsys):
         assert pr.main(["--pr", self.URL, "--dry-run", "--commit", "b" * 40]) == 0
         cap = capsys.readouterr()

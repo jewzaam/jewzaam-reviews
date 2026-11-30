@@ -159,7 +159,7 @@ def _read(path):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Post review findings to a GitHub PR as a (pending) review by the gh user.")
-    ap.add_argument("--pr", required=True, help="https://github.com/<owner>/<repo>/pull/<n>")
+    ap.add_argument("--pr", help="https://github.com/<owner>/<repo>/pull/<n> (default: the PR of the current branch, per `gh pr view`)")
     ap.add_argument("--findings", help="Findings-review*.json (default: the only one in the cwd); the .md next to it is required")
     ap.add_argument("--min", default="important", choices=list(RANK))
     ap.add_argument("--commit", help="commit the review was made against (default: PR head)")
@@ -168,6 +168,12 @@ def main(argv=None):
     ap.add_argument("--submit", action="store_true", help="submit as a COMMENT review instead of leaving it pending")
     ap.add_argument("--dry-run", action="store_true", help="print the review payload JSON and post nothing")
     a = ap.parse_args(argv)
+    if not a.pr:
+        try:
+            a.pr = gh(["pr", "view", "--json", "url", "-q", ".url"]).strip()
+        except RuntimeError as e:
+            print(f"no --pr given and no PR found for the current branch ({e}); pass --pr", file=sys.stderr)
+            return 2
     m = PR_RE.match(a.pr)
     if not m:
         print("--pr must look like https://github.com/<owner>/<repo>/pull/<n>", file=sys.stderr)

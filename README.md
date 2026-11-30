@@ -213,7 +213,7 @@ REVIEW_ORCHESTRATOR_HARNESS=codex python <plugin-root>/orchestrator/cli.py --pr 
 `skills/review/scripts/post-review.py` posts a review's findings to a GitHub PR as one review with inline comments, as whichever user is logged into `gh` (no agent involved). Python stdlib plus the `gh` CLI only; runs on Windows and Linux.
 
 ```
-python skills/review/scripts/post-review.py --pr https://github.com/<owner>/<repo>/pull/<n> \
+python skills/review/scripts/post-review.py [--pr https://github.com/<owner>/<repo>/pull/<n>] \
     [--findings Findings-review.json] [--min critical|important] [--commit <sha>] [--on-behalf-of <login>] [--submit] [--dry-run]
 ```
 
@@ -222,6 +222,7 @@ python skills/review/scripts/post-review.py --pr https://github.com/<owner>/<rep
 - The review is left **pending** by default: only you see it on GitHub until you submit it. `--submit` posts it as a plain COMMENT review. It never approves or requests changes.
 - With no critical or important findings it still posts a review saying so, with the counts of what was found: a clean result is information.
 - `--on-behalf-of <login>`: when the `gh` user posting is not the person the review is for (for example an agent account), the header names that person.
+- `--pr` defaults to the PR of the current branch (`gh pr view`); with none it stops and asks for `--pr`.
 - `--commit` names the commit the review was made against (default: the PR head); a warning is printed if the PR has moved on.
 - `--dry-run` prints the payload and posts nothing. Requires `gh auth login`.
 
