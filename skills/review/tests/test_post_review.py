@@ -1,0 +1,174 @@
+"""Tests for scripts/post-review.py (no network; gh is stubbed)."""
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "post-review.py"
+spec = importlib.util.spec_from_file_location("post_review", SCRIPT)
+pr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pr)
+
+DIFF = """diff --git a/a.py b/a.py
+--- a/a.py
++++ b/a.py
+@@ -1,3 +1,4 @@
+ one
+-two
++TWO
++extra
+ three
+diff --git a/b.py b/b.py
+--- a/b.py
++++ b/b.py
+@@ -10,1 +10,2 @@
+ ten
++eleven
+"""
+
+MD = """# Report
+
+### I0: Important thing
+
+body of I0
+
+#### detail
+more
+
+### I1: Other
+
+body I1
+
+### C0: Crit
+
+body C0
+"""
+
+
+def finding(fid, sev, path="a.py", line="2", h=None):
+    return {"id": fid, "severity": sev, "content_hash": h or f"h{fid}",
+            "locations": [{"path": path, "line": line, "role": "primary"}]}
+
+
+class TestParseDiff:
+    def test_hunks_deletions_files(self):
+        d = pr.parse_diff(DIFF)
+        assert d["a.py"] == {1, 2, 3, 4}  # deleted 'two' does not take a new-side number
+        assert d["b.py"] == {10, 11}
+
+
+class TestLineRange:
+    @pytest.mark.parametrize("s,exp", [("12", (12, 12)), ("12-15", (12, 15)),
+                                        ("12–15", (12, 15)), ("junk", None), (None, None)])
+    def test_cases(self, s, exp):
+        assert pr.line_range(s) == exp
+
+
+class TestBlockFor:
+    def test_block_includes_deeper_headings(self):
+        b = pr.block_for(MD, "I0")
+        assert b.startswith("### I0: Important thing") and "#### detail" in b and "I1" not in b
+
+    def test_last_block(self):
+        assert pr.block_for(MD, "C0").endswith("body C0")
+
+    def test_missing(self):
+        assert pr.block_for(MD, "I9") is None
+
+
+class TestBuildReview:
+    def build(self, findings, **kw):
+        doc = {"findings": findings, **kw.pop("doc", {})}
+        return pr.build_review(doc, pr.parse_diff(DIFF), MD, **kw)
+
+    def test_min_filter_and_suggestion_never(self):
+        r = self.build([finding("C0", "critical"), finding("I0", "important"), finding("S0", "suggestion")],
+                       min_sev="critical")
+        assert r["posted"] == 1 and len(r["payload"]["comments"]) == 1
+
+    def test_already_posted_skipped(self):
+        r = self.build([finding("I0", "important")], already={"hI0"})
+        assert r["posted"] == 0 and r["skipped"] == 1
+        assert "1 already on this PR" in r["payload"]["body"]
+
+    def test_anchoring(self):
+        r = self.build([finding("I0", "important", line="2-4"),
+                        finding("I1", "important", line="99-4"),
+                        finding("C0", "critical", line="50")])
+        c = r["payload"]["comments"]
+        assert c[0]["start_line"] == 2 and c[0]["line"] == 4 and c[0]["start_side"] == "RIGHT"
+        assert c[1]["line"] == 4 and "start_line" not in c[1]
+        assert len(c) == 2 and "### C0: Crit" in r["payload"]["body"]  # unanchorable -> body
+        assert "review-finding:hI0" in c[0]["body"] and c[0]["body"].startswith("### I0:")
+
+    def test_header(self):
+        r = self.build([finding("I0", "important")], doc={"schema_version": "1.2.3", "run_id": "r9"}, sha="abcdef123")
+        b = r["payload"]["body"]
+        assert b.startswith("Review generated with [jewzaam-reviews](https://github.com/jewzaam/jewzaam-reviews) v1.2.3 (run r9)")
+        assert "Commit: abcdef1" in b
+        bare = self.build([finding("I0", "important")])["payload"]["body"].splitlines()[0]
+        assert bare.endswith("jewzaam-reviews)")
+
+    def test_pending_vs_submit(self):
+        assert "event" not in self.build([finding("I0", "important")])["payload"]
+        assert self.build([finding("I0", "important")], submit=True)["payload"]["event"] == "COMMENT"
+
+    def test_missing_block_refused(self):
+        with pytest.raises(ValueError):
+            self.build([finding("I7", "important")])
+
+
+class TestMain:
+    URL = "https://github.com/o/r/pull/1"
+
+    @pytest.fixture
+    def env(self, tmp_path, monkeypatch):
+        doc = {"schema_version": "1.0.0", "findings": [finding("I0", "important")]}
+        (tmp_path / "Findings-review.json").write_text(json.dumps(doc), encoding="utf-8")
+        (tmp_path / "Findings-review.md").write_text(MD, encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+        calls = []
+        state = {"comments": [], "head": "a" * 40}
+
+        def fake(args, input_text=None):
+            calls.append((args, input_text))
+            if "-X" in args:
+                return json.dumps({"html_url": "https://github.com/o/r/pull/1#pullrequestreview-1"})
+            if any("diff" in x for x in args):
+                return DIFF
+            if args[-1].endswith("/comments"):
+                return json.dumps(state["comments"])
+            if args[-1].endswith("/reviews"):
+                return "[]"
+            return json.dumps({"head": {"sha": state["head"]}})
+
+        monkeypatch.setattr(pr, "gh", fake)
+        return calls, state
+
+    def test_dry_run(self, env, capsys):
+        calls, _ = env
+        assert pr.main(["--pr", self.URL, "--dry-run"]) == 0
+        out = json.loads(capsys.readouterr().out)
+        assert "event" not in out and out["commit_id"] == "a" * 40 and len(out["comments"]) == 1
+        assert not any("-X" in c[0] for c in calls)
+
+    def test_nothing_new(self, env, capsys):
+        _, state = env
+        state["comments"] = [{"body": "x <!-- review-finding:hI0 -->"}]
+        assert pr.main(["--pr", self.URL]) == 0
+        assert "Nothing new" in capsys.readouterr().out
+
+    def test_post_pending_and_submit(self, env, capsys):
+        calls, _ = env
+        assert pr.main(["--pr", self.URL]) == 0
+        assert "PENDING" in capsys.readouterr().out
+        assert "event" not in json.loads(calls[-1][1])
+        assert pr.main(["--pr", self.URL, "--submit"]) == 0
+        assert json.loads(calls[-1][1])["event"] == "COMMENT"
+
+    def test_commit_warning(self, env, capsys):
+        assert pr.main(["--pr", self.URL, "--dry-run", "--commit", "b" * 40]) == 0
+        cap = capsys.readouterr()
+        assert "warning" in cap.err and json.loads(cap.out)["commit_id"] == "b" * 40
