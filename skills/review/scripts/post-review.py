@@ -115,11 +115,17 @@ def build_review(doc, diff_lines, md, min_sev="important", sha="", submit=False,
     else:  # a clean result is information too: post it rather than nothing
         shown = " or ".join(k for k in RANK if RANK[k] <= RANK[min_sev])
         summary = f"Summary: no {shown} findings (found: {found})."
-    lines = [head, summary]
+    legend = ("Severity: C = Critical, I = Important, S = Suggestion "
+              "([rubric](https://github.com/jewzaam/jewzaam-reviews#severity-mapping-categorical-mode))")
+    lines = [head, summary, legend]
     if sha:
         lines.append(f"Commit: {sha[:7]}")
     for f in loose:
         lines.append("\n" + comment_body(f, md))  # not on a changed line: same block, in the review body
+    harness = (doc.get("run_report") or {}).get("harness")
+    if harness:
+        # commit-skill trailer shape, harness verbatim; ponytail: no model, the envelope does not carry model ids
+        lines.append(f"\nAssisted-by: {harness}")
     payload = {"body": "\n".join(lines), "comments": comments}
     if sha:
         payload["commit_id"] = sha
