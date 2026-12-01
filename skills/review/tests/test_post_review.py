@@ -136,6 +136,16 @@ class TestBuildReview:
         assert "(run r9)" in r["payload"]["body"] and "<!--" not in r["payload"]["body"]
         assert "no critical or important findings (found: no findings)" in self.build([])["payload"]["body"]
 
+    def test_ids_select_any_severity(self):
+        md = MD + "\n##### S0: Nit\n\nbody S0\n"
+        doc = {"run_id": "r9", "findings": [finding("C0", "critical"), finding("I0", "important"),
+                                            finding("S0", "suggestion", line="3")]}
+        r = pr.build_review(doc, pr.parse_diff(DIFF), md, ids=("S0", "I0"))
+        assert r["posted"] == 2 and "C0" not in json.dumps(r["payload"])
+        assert "(run r9: I0, S0)" in r["payload"]["body"] and "(run r9)" not in r["payload"]["body"]
+        with pytest.raises(ValueError, match="X9"):
+            pr.build_review(doc, pr.parse_diff(DIFF), md, ids=("I0", "X9"))
+
     def test_missing_block_refused(self):
         with pytest.raises(ValueError):
             self.build([finding("I7", "important")])
@@ -194,6 +204,15 @@ class TestMain:
         assert pr.main(["--pr", self.URL]) == 0
         assert "already posted" in capsys.readouterr().out
         assert not any("-X" in c[0] for c in calls)
+
+    def test_subset_dedup_is_per_subset(self, env, capsys):
+        calls, state = env
+        state["reviews"] = [{"body": "Review generated with x (run r9: I0)", "user": {"login": "me"}}]
+        assert pr.main(["--pr", self.URL, "--ids", "I0"]) == 0
+        assert "already posted" in capsys.readouterr().out
+        state["reviews"] = [{"body": "Review generated with x (run r9: I0, I1)", "user": {"login": "me"}}]
+        assert pr.main(["--pr", self.URL, "--ids", "I0"]) == 0
+        assert any("-X" in c[0] for c in calls)
 
     def test_run_tag_from_others_is_ignored(self, env, capsys):
         calls, state = env

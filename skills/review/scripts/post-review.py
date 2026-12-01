@@ -4,7 +4,7 @@
 Runs as the user logged into `gh`; stdlib only. By default the review is left
 PENDING (the user submits it on GitHub); --submit posts it as a COMMENT review.
 Never APPROVE or REQUEST_CHANGES. critical and important by default; --min suggestion adds
-suggestions (their text is in the -supplementary.md); needs-review never.
+suggestions (their text is in the -supplementary.md); --ids posts exactly the named findings instead.
 No hidden markup: a run is not posted twice, judged by the visible "(run <id>)" in
 reviews this gh user (or the --on-behalf-of account) already posted.
 """
@@ -76,9 +76,16 @@ def comment_body(f, md):
     return block
 
 
-def build_review(doc, diff_lines, md, min_sev="important", sha="", submit=False, on_behalf_of=""):
-    """Return {payload, posted}. payload omits `event` (PENDING) unless submit."""
-    keep = [f for f in doc.get("findings") or [] if f.get("severity") in RANK and RANK[f["severity"]] <= RANK[min_sev]]
+def build_review(doc, diff_lines, md, min_sev="important", sha="", submit=False, on_behalf_of="", ids=()):
+    """Return {payload, posted}. payload omits `event` (PENDING) unless submit. `ids` replaces the --min filter."""
+    findings = doc.get("findings") or []
+    if ids:
+        unknown = [i for i in ids if i not in {f.get("id") for f in findings}]
+        if unknown:
+            raise ValueError(f"no such finding id(s): {', '.join(unknown)}")
+        keep = [f for f in findings if f.get("id") in ids]
+    else:
+        keep = [f for f in findings if f.get("severity") in RANK and RANK[f["severity"]] <= RANK[min_sev]]
     comments, loose = [], []
     for f in keep:
         locs = f.get("locations") or []
@@ -106,12 +113,14 @@ def build_review(doc, diff_lines, md, min_sev="important", sha="", submit=False,
     if ver:
         head += f" v{ver}"
     if run:
-        head += " " + run_tag(run)
+        head += " " + run_tag(run, ids)
     counts = {}
     for f in doc.get("findings") or []:
         counts[f.get("severity")] = counts.get(f.get("severity"), 0) + 1
     found = ", ".join(f"{counts[k]} {k}" for k in ("critical", "important", "suggestion") if counts.get(k)) or "no findings"
-    if keep:
+    if ids:
+        summary = f"Summary: {len(keep)} selected finding(s) posted: {', '.join(f['id'] for f in keep)} (found: {found})."
+    elif keep:
         summary = f"Summary: {len(keep)} finding(s) posted (found: {found})."
     else:  # a clean result is information too: post it rather than nothing
         shown = " or ".join(k for k in RANK if RANK[k] <= RANK[min_sev])
@@ -135,9 +144,13 @@ def build_review(doc, diff_lines, md, min_sev="important", sha="", submit=False,
     return {"payload": payload, "posted": len(keep)}
 
 
-def run_tag(run_id):
-    """The visible header text that names a run; finding it on the PR means this run was already posted."""
-    return f"(run {run_id})"
+def run_tag(run_id, ids=()):
+    """The visible header text that names a run (and the --ids subset); finding it on the PR means it was already posted.
+
+    A subset has its own tag, so posting C0 then I2 from one run is two posts; the same subset twice is not.
+    ponytail: a full post and a subset are not compared, so posting both repeats the overlap.
+    """
+    return f"(run {run_id}: {', '.join(sorted(ids))})" if ids else f"(run {run_id})"
 
 
 def gh(args, input_text=None):
@@ -169,6 +182,8 @@ def main(argv=None):
     ap.add_argument("--pr", help="https://github.com/<owner>/<repo>/pull/<n> (default: the PR of the current branch, per `gh pr view`)")
     ap.add_argument("--findings", help="Findings-review*.json (default: the only one in the cwd); the .md next to it is required")
     ap.add_argument("--min", default="important", choices=list(RANK))
+    ap.add_argument("--ids", default="", metavar="C0,I2,...",
+                    help="post exactly these finding ids, any severity (replaces --min)")
     ap.add_argument("--commit", help="commit the review was made against (default: PR head)")
     ap.add_argument("--on-behalf-of", default="", metavar="LOGIN",
                     help="GitHub login the review is for, when the gh user posting it is someone else (e.g. an agent account)")
@@ -214,7 +229,8 @@ def main(argv=None):
     files = _pages(gh(["api", "--paginate", f"{base}/files?per_page=100"]))
     diff = "\n".join(f"+++ b/{x['filename']}\n{x['patch']}" for x in files if x.get("patch"))
     try:
-        rv = build_review(doc, parse_diff(diff), md, a.min, sha, a.submit, a.on_behalf_of)
+        ids = tuple(dict.fromkeys(i.strip() for i in a.ids.split(",") if i.strip()))
+        rv = build_review(doc, parse_diff(diff), md, a.min, sha, a.submit, a.on_behalf_of, ids)
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 2
@@ -224,7 +240,7 @@ def main(argv=None):
     run = doc.get("run_id")
     # a run is posted once: look for its visible run tag in reviews by this poster (or the person it posts for) only
     trusted = {json.loads(gh(["api", "user"]))["login"].lower()} | ({a.on_behalf_of.lower()} if a.on_behalf_of else set())
-    if run and any(str((r.get("user") or {}).get("login") or "").lower() in trusted and run_tag(run) in str(r.get("body") or "")
+    if run and any(str((r.get("user") or {}).get("login") or "").lower() in trusted and run_tag(run, ids) in str(r.get("body") or "")
                    for r in _pages(gh(["api", "--paginate", f"{base}/reviews"]))):
         print(f"Run {run} is already posted on this PR; nothing posted.")
         return 0
