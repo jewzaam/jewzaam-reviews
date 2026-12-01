@@ -214,10 +214,10 @@ REVIEW_ORCHESTRATOR_HARNESS=codex python <plugin-root>/orchestrator/cli.py --pr 
 
 ```
 python skills/review/scripts/post-review.py [--pr https://github.com/<owner>/<repo>/pull/<n>] \
-    [--findings Findings-review.json] [--min critical|important] [--commit <sha>] [--on-behalf-of <login>] [--submit] [--dry-run]
+    [--findings Findings-review.json] [--min critical|important|suggestion] [--commit <sha>] [--on-behalf-of <login>] [--submit] [--dry-run]
 ```
 
-- Comment text is each finding's block from the `.md` next to the JSON, verbatim (its id, such as `C0`, is in the heading). Findings that cannot be anchored to a changed line go into the review body. Suggestions are never posted. Nothing hidden is posted: no HTML comments or markers.
+- Comment text is each finding's block from the `.md` next to the JSON, verbatim (its id, such as `C0`, is in the heading). Findings that cannot be anchored to a changed line go into the review body. Suggestions are posted only with `--min suggestion` (default `important`); their text comes from the `-supplementary.md`. Needs-review findings are never posted. Nothing hidden is posted: no HTML comments or markers.
 - A review run is posted once: if a review by the `gh` user (or the `--on-behalf-of` account) already shows this run's visible `(run <id>)` header, nothing is posted.
 - The review is left **pending** by default: only you see it on GitHub until you submit it. `--submit` posts it as a plain COMMENT review. It never approves or requests changes. GitHub's "Finish your review" box can open empty and replaces the review summary when you submit, seen on both the new and the classic pull request page ([community discussion](https://github.com/orgs/community/discussions/188646)); the inline comments are kept. The script prints the summary for you to paste into that box.
 - With no critical or important findings it still posts a review saying so, with the counts of what was found: a clean result is information.
