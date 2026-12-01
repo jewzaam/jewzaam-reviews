@@ -83,10 +83,20 @@ class TestBuildReview:
         doc = {"findings": findings, **kw.pop("doc", {})}
         return pr.build_review(doc, pr.parse_diff(DIFF), MD, **kw)
 
-    def test_min_filter_and_suggestion_never(self):
+    def test_min_filter(self):
         r = self.build([finding("C0", "critical"), finding("I0", "important"), finding("S0", "suggestion")],
                        min_sev="critical")
         assert r["posted"] == 1 and len(r["payload"]["comments"]) == 1
+        r = self.build([finding("I0", "important"), finding("S0", "suggestion")])  # default: important
+        assert r["posted"] == 1
+
+    def test_min_suggestion(self):
+        md = MD + "\n##### S0: Nit\n\nbody S0\n"
+        doc = {"findings": [finding("I0", "important"), finding("S0", "suggestion", line="3"),
+                            finding("N0", "needs-review")]}
+        r = pr.build_review(doc, pr.parse_diff(DIFF), md, min_sev="suggestion")
+        assert r["posted"] == 2 and [c["body"].splitlines()[0] for c in r["payload"]["comments"]] == [
+            "### I0: Important thing", "##### S0: Nit"]
 
     def test_anchoring(self):
         r = self.build([finding("I0", "important", line="2-4"),
@@ -164,6 +174,17 @@ class TestMain:
         out = json.loads(capsys.readouterr().out)
         assert "event" not in out and out["commit_id"] == "a" * 40 and len(out["comments"]) == 1
         assert not any("-X" in c[0] for c in calls)
+
+    def test_suggestion_text_from_supplementary(self, env, capsys, tmp_path):
+        doc = {"run_id": "r9", "findings": [finding("I0", "important"), finding("S0", "suggestion", line="3")]}
+        (tmp_path / "Findings-review.json").write_text(json.dumps(doc), encoding="utf-8")
+        (tmp_path / "Findings-review-supplementary.md").write_text(
+            "# Supplementary\n\n#### Suggestion\n\n##### S0: Nit\n\nbody S0\n", encoding="utf-8")
+        assert pr.main(["--pr", self.URL, "--dry-run", "--min", "suggestion"]) == 0
+        out = json.loads(capsys.readouterr().out)
+        assert [c["body"] for c in out["comments"]][1] == "##### S0: Nit\n\nbody S0"
+        assert pr.main(["--pr", self.URL, "--dry-run"]) == 0  # default still important only
+        assert len(json.loads(capsys.readouterr().out)["comments"]) == 1
 
     def test_same_run_not_posted_twice(self, env, capsys):
         calls, state = env

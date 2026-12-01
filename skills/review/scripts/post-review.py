@@ -3,7 +3,8 @@
 
 Runs as the user logged into `gh`; stdlib only. By default the review is left
 PENDING (the user submits it on GitHub); --submit posts it as a COMMENT review.
-Never APPROVE or REQUEST_CHANGES. critical and important only; suggestions never.
+Never APPROVE or REQUEST_CHANGES. critical and important by default; --min suggestion adds
+suggestions (their text is in the -supplementary.md); needs-review never.
 No hidden markup: a run is not posted twice, judged by the visible "(run <id>)" in
 reviews this gh user (or the --on-behalf-of account) already posted.
 """
@@ -15,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-RANK = {"critical": 0, "important": 1}
+RANK = {"critical": 0, "important": 1, "suggestion": 2}
 PR_RE = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/pull/(\d+)/?$")
 
 
@@ -197,6 +198,9 @@ def main(argv=None):
         print(f"{md_file} not found: the comments are its text", file=sys.stderr)
         return 2
     md, doc = _read(md_file), json.loads(_read(a.findings))
+    supp_file = md_file.with_name(md_file.stem + "-supplementary.md")
+    if supp_file.exists():  # suggestion blocks live only there; main first so its blocks win
+        md += "\n" + _read(supp_file)
     owner, repo, n = m.groups()
     base = f"repos/{owner}/{repo}/pulls/{n}"
     pr = json.loads(gh(["api", base]))
