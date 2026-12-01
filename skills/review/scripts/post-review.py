@@ -209,7 +209,10 @@ def main(argv=None):
     if a.commit and not (head.startswith(a.commit) or a.commit.startswith(head)):
         print(f"warning: PR head is {head[:7]} but the review was made against {a.commit[:7]}; "
               "line anchors refer to the reviewed commit", file=sys.stderr)
-    diff = gh(["api", "-H", "Accept: application/vnd.github.v3.diff", base])
+    # The .diff media type refuses PRs over 300 files (HTTP 406); the files API pages (up to 3000 files).
+    # A file GitHub sends without `patch` (too large, binary) has no anchorable lines: its findings go in the body.
+    files = _pages(gh(["api", "--paginate", f"{base}/files?per_page=100"]))
+    diff = "\n".join(f"+++ b/{x['filename']}\n{x['patch']}" for x in files if x.get("patch"))
     try:
         rv = build_review(doc, parse_diff(diff), md, a.min, sha, a.submit, a.on_behalf_of)
     except ValueError as e:

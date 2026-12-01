@@ -157,8 +157,10 @@ class TestMain:
             calls.append((args, input_text))
             if "-X" in args:
                 return json.dumps({"html_url": "https://github.com/o/r/pull/1#pullrequestreview-1"})
-            if any("diff" in x for x in args):
-                return DIFF
+            if args[-1].endswith("/files?per_page=100"):  # two pages, as --paginate prints them
+                return (json.dumps([{"filename": "a.py", "patch": "@@ -1,3 +1,4 @@\n one\n-two\n+TWO\n+extra\n three"}])
+                        + json.dumps([{"filename": "b.py", "patch": "@@ -10,1 +10,2 @@\n ten\n+eleven"},
+                                      {"filename": "big.bin"}]))
             if args[-1].endswith("/reviews"):
                 return json.dumps(state["reviews"])
             if args[-1] == "user":
