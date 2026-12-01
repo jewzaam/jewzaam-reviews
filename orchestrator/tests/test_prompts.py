@@ -143,6 +143,18 @@ class TestValidatorPrompt:
         assert "4. Challenge attribution" in with_base
         assert "4. Challenge attribution" not in without
 
+    def test_validator_told_not_to_mark_duplicates(self):
+        # A validator sees one batch: two copies each marked duplicate would
+        # both vanish, with no keeper.
+        text = prompts.build_validator_prompt(self.BATCH, "/proj", "")
+        assert 'Never use remove_reason "duplicate"' in text
+
+    def test_dedup_prompt_carries_hash_and_validated_flag(self):
+        finding = dict(self.BATCH["findings"][0], validated=True)
+        text = prompts.build_dedup_prompt([finding])
+        assert "content_hash: deadbeefdeadbeef" in text
+        assert "already validated: yes" in text
+
     def test_content_hash_rule_and_finding_block(self):
         text = prompts.build_validator_prompt(self.BATCH, "/proj", "")
         assert "content_hash EXACTLY" in text

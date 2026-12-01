@@ -26,7 +26,7 @@ if str(PLUGIN_ROOT) not in sys.path:
 import jsonschema  # noqa: E402
 
 from orchestrator import backend, lenses, prompts, scope as scope_mod  # noqa: E402
-from scripts.envelope import assign_bucket, load_stage_dir, review_file_basename, SEVERITY_BUCKETS  # noqa: E402
+from scripts.envelope import assign_bucket, load_stage_dir, primary_location, review_file_basename, SEVERITY_BUCKETS  # noqa: E402
 
 REVIEW_SCRIPTS = PLUGIN_ROOT / "skills" / "review" / "scripts"
 TMP_DIR_NAME = ".tmp-review"
@@ -1240,6 +1240,180 @@ def _load_saved_selection(state, selection_file: Path | None):
     return output if isinstance(output, dict) else None
 
 
+def _verdicts_by_hash(validation_dir: Path) -> dict[str, dict]:
+    """Every verdict already written, keyed by content_hash.
+
+    Unreadable files count as no verdict, as in batch-findings.py: the cost
+    is re-validating a finding, not silently dropping one.
+    """
+    verdicts: dict[str, dict] = {}
+    for path in sorted(validation_dir.glob("batch-*-output.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        for verdict in data.get("verdicts") or []:
+            try:
+                verdicts[verdict["finding_ref"]["content_hash"]] = verdict
+            except (KeyError, TypeError):
+                continue
+    return verdicts
+
+
+def _dedup_verdicts(
+    groups: list[dict],
+    survivors: dict[str, dict],
+    removable: set[str],
+    validated: set[str],
+    profile: str,
+) -> tuple[list[dict], list[str]]:
+    """Turn the dedup agent's groups into remove verdicts.
+
+    The agent only proposes groups; the keeper is chosen here so a bad answer
+    cannot remove every copy. Keeper order: already validated (a supplementary
+    copy of a main-file finding is the one dropped), then most severe bucket,
+    then content_hash for determinism. Only `removable` findings are removed,
+    and a finding already claimed by an earlier group is left alone, so no
+    keeper is ever removed. Returns (verdicts, unknown hashes).
+    """
+    rank = {bucket: i for i, bucket in enumerate(SEVERITY_BUCKETS)}
+    verdicts: list[dict] = []
+    unknown: list[str] = []
+    claimed: set[str] = set()
+    for group in groups:
+        members = []
+        for content_hash in dict.fromkeys(group["content_hashes"]):
+            if content_hash not in survivors:
+                unknown.append(content_hash)
+            elif content_hash not in claimed:
+                members.append(content_hash)
+        if len(members) < 2:
+            continue
+        keeper = min(
+            members,
+            key=lambda h: (
+                h not in validated,
+                rank[assign_bucket(survivors[h], profile)],
+                h,
+            ),
+        )
+        claimed.update(members)
+        kept = survivors[keeper]
+        location = primary_location(kept)
+        for content_hash in members:
+            if content_hash == keeper or content_hash not in removable:
+                continue
+            verdicts.append(
+                {
+                    "finding_ref": {"content_hash": content_hash},
+                    "action": "remove",
+                    "remove_reason": "duplicate",
+                    "reasoning": (
+                        f"duplicate of '{kept['title']}' at "
+                        f"{location.get('path')}:{location.get('line')} — "
+                        f"{group['reasoning']}"
+                    ),
+                }
+            )
+    return verdicts, unknown
+
+
+def _dedup_unvalidated(state) -> None:
+    """Remove findings that duplicate another before paying to validate them.
+
+    Writes its removals as a verdict file so apply-verdicts drops them and
+    batch-findings skips them, and so a later resume keeps them: anything
+    written into 10-merged or 20-findings is rebuilt away.
+    """
+    validation_dir = state.tmp_dir / "15-validation"
+    try:
+        _envelope, findings = load_stage_dir(state.tmp_dir / "10-merged")
+    except (OSError, ValueError) as exc:
+        state.record_step("dedup", "degraded", f"could not read 10-merged: {exc}")
+        return
+    verdicts = _verdicts_by_hash(validation_dir)
+    profile = state.scope.effective_profile
+    survivors = {
+        f["content_hash"]: f
+        for f in findings
+        if verdicts.get(f["content_hash"], {}).get("action") != "remove"
+    }
+    validated = {h for h in survivors if h in verdicts}
+    buckets = (state.options.validate_buckets or ",".join(SEVERITY_BUCKETS)).split(",")
+    removable = {
+        h
+        for h, f in survivors.items()
+        if h not in validated and assign_bucket(f, profile) in buckets
+    }
+    if not removable or len(survivors) < 2:
+        state.record_step("dedup", "skipped", "nothing to deduplicate")
+        return
+    # ponytail: one agent sees every survivor; split by file if a run's
+    # finding count outgrows one context.
+    schema = backend.load_resolved_schema("dedup-output")
+    prompt = prompts.build_dedup_prompt(
+        [{**f, "validated": h in validated} for h, f in survivors.items()]
+    )
+    result = _run_with_retry(
+        state,
+        "dedup",
+        "dedup",
+        "focused",
+        lambda: backend.run_agent(
+            prompt,
+            schema=schema,
+            model="focused",
+            allowed_tools=list(LENS_TOOLS.allowed),
+            tools=LENS_TOOLS.tools,
+            cwd=state.options.project_root,
+            timeout_s=state.options.timeout_s,
+            max_budget_usd=budget_for("focused"),
+            session_id=str(uuid.uuid4()),
+            debug_file=state.log_dir / "dedup.log",
+            trace_file=state.tmp_dir / TRACE_FILENAME,
+            label="dedup",
+            redact=state.scope.guidance or None,
+            otel_attributes=state.agent_attributes("dedup", "dedup"),
+            harness=state.options.harness,
+        ),
+        schema=schema,
+    )
+    if result.error is not None:
+        _record_agent_failure(state, "dedup", result)
+        state.record_step(
+            "dedup", "degraded", "dedup agent failed; duplicates were not removed"
+        )
+        return
+    removals, unknown = _dedup_verdicts(
+        result.output["groups"], survivors, removable, validated, profile
+    )
+    if unknown:
+        state.issues.append(
+            {
+                "severity": "warning",
+                "kind": "validation_failed",
+                "message": (
+                    "dedup agent named content_hash(es) that are not surviving "
+                    "findings, ignored: " + ", ".join(sorted(set(unknown)))
+                ),
+                "source_component": "dedup",
+            }
+        )
+    if removals:
+        # run_id keeps a second resume from overwriting this one's removals.
+        (validation_dir / f"batch-dedup-{state.run_id}-output.json").write_text(
+            json.dumps({"batch_number": 1, "verdicts": removals}, indent=2),
+            encoding="utf-8",
+        )
+    state.record_step(
+        "dedup",
+        "degraded" if unknown else "ok",
+        f"{len(removals)} duplicate finding(s) removed before validation",
+    )
+
+
 def run_resume_validation(options: Options) -> int:
     """Validate the findings an earlier run left unchallenged.
 
@@ -1304,6 +1478,7 @@ def run_resume_validation(options: Options) -> int:
         detail = f"unvalidated findings in: {options.validate_buckets}"
     state.validated_buckets = options.validate_buckets or ",".join(SEVERITY_BUCKETS)
     try:
+        _dedup_unvalidated(state)
         stage_cli(
             "batch-findings.py",
             *batch_args,

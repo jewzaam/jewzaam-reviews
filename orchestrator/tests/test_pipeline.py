@@ -678,6 +678,24 @@ class TestResumeValidation:
         # Without this the first run's verdicts would be re-purchased.
         assert "--verdicts-dir" in args
 
+    def test_dedup_runs_before_batching(self, tmp_path, monkeypatch):
+        # Batching after dedup is what keeps removed duplicates out of the
+        # validator spend.
+        self._tmp(tmp_path)
+        order = []
+        monkeypatch.setattr(
+            pipeline, "_dedup_unvalidated", lambda state: order.append("dedup")
+        )
+        monkeypatch.setattr(
+            pipeline, "stage_cli", lambda script, *a, **kw: order.append(script)
+        )
+        monkeypatch.setattr(pipeline, "run_validators", lambda state: None)
+        monkeypatch.setattr(pipeline, "_apply_and_render", lambda state: None)
+        monkeypatch.setattr(pipeline, "_print_summary", lambda state, report: None)
+        options = pipeline.Options(project_root=str(tmp_path))
+        assert pipeline.run_resume_validation(options) == 0
+        assert order == ["dedup", "batch-findings.py"]
+
     def test_saved_scoring_overrides_the_default_option(self, tmp_path, monkeypatch):
         self._tmp(tmp_path)
         seen = {}
@@ -1389,3 +1407,183 @@ class TestCriticalityProfile:
         assert not pipeline._docs_hint(stored)
         rendered = json.loads((git_repo / "Findings-review.json").read_text())
         assert not any("overrides" in s["detail"] for s in rendered["run_report"]["steps"])
+
+
+class TestResumeDedup:
+    """--resume-validation drops duplicates before paying to validate them."""
+
+    @staticmethod
+    def _finding(content_hash, title, failure_mode="degraded-behavior"):
+        finding = json.loads(
+            (
+                REPO_ROOT / "skills/review/tests/fixtures/merged-finding.valid.json"
+            ).read_text()
+        )
+        finding.update(content_hash=content_hash, title=title, failure_mode=failure_mode)
+        return finding
+
+    def _state(self, tmp_path, findings, verdicts=(), validate_buckets=""):
+        state = pipeline.RunState(
+            options=pipeline.Options(
+                project_root=str(tmp_path), validate_buckets=validate_buckets
+            ),
+            scope=scope_mod.ReviewScope(
+                project_root=str(tmp_path),
+                project_name="proj",
+                default_branch="origin/main",
+                language="python",
+                build_system="make",
+                test_framework="pytest",
+            ),
+        )
+        merged = state.tmp_dir / "10-merged"
+        merged.mkdir(parents=True)
+        (merged / "_envelope.json").write_text(
+            json.dumps({"project": {"name": "proj"}, "decomposition": [], "issues": []})
+        )
+        for finding in findings:
+            (merged / f"{finding['content_hash']}.json").write_text(json.dumps(finding))
+        validation = state.tmp_dir / "15-validation"
+        validation.mkdir()
+        if verdicts:
+            (validation / "batch-1-output.json").write_text(
+                json.dumps({"batch_number": 1, "verdicts": list(verdicts)})
+            )
+        return state
+
+    @staticmethod
+    def _agent(monkeypatch, groups=None, error=None):
+        calls = []
+
+        def run_agent(prompt, **kwargs):
+            calls.append(prompt)
+            if error:
+                return backend.AgentResult(error=error, error_category="agent")
+            return backend.AgentResult(output={"groups": groups})
+
+        monkeypatch.setattr(pipeline.backend, "run_agent", run_agent)
+        return calls
+
+    A, B, C = "a" * 16, "b" * 16, "c" * 16
+
+    def test_validated_finding_is_kept_over_unvalidated_copy(self, tmp_path, monkeypatch):
+        state = self._state(
+            tmp_path,
+            # B sorts after A, so only the validated preference can keep it.
+            [self._finding(self.A, "supp copy"), self._finding(self.B, "main copy")],
+            verdicts=[
+                {
+                    "finding_ref": {"content_hash": self.B},
+                    "action": "confirm",
+                    "reasoning": "real",
+                }
+            ],
+        )
+        self._agent(
+            monkeypatch,
+            [{"content_hashes": [self.A, self.B], "reasoning": "same bug"}],
+        )
+        pipeline._dedup_unvalidated(state)
+        [out] = (state.tmp_dir / "15-validation").glob("batch-dedup-*-output.json")
+        verdicts = json.loads(out.read_text())["verdicts"]
+        assert [v["finding_ref"]["content_hash"] for v in verdicts] == [self.A]
+        assert verdicts[0]["remove_reason"] == "duplicate"
+        assert "main copy" in verdicts[0]["reasoning"]
+        assert state.steps[-1]["status"] == "ok"
+
+    def test_agent_cannot_remove_every_member(self):
+        survivors = {
+            h: self._finding(h, h) for h in (self.A, self.B, self.C)
+        }
+        verdicts, unknown = pipeline._dedup_verdicts(
+            [
+                {"content_hashes": [self.A, self.B], "reasoning": "r"},
+                # B is already claimed: its group shrinks below two, no-op.
+                {"content_hashes": [self.B, self.A, "d" * 16], "reasoning": "r"},
+            ],
+            survivors,
+            removable=set(survivors),
+            validated=set(),
+            profile="code",
+        )
+        removed = {v["finding_ref"]["content_hash"] for v in verdicts}
+        assert removed == {self.B}
+        assert unknown == ["d" * 16]
+
+    def test_more_severe_finding_is_kept(self):
+        survivors = {
+            self.A: self._finding(self.A, "mild", failure_mode="confusion"),
+            self.B: self._finding(self.B, "severe", failure_mode="data-loss-or-security"),
+        }
+        verdicts, _ = pipeline._dedup_verdicts(
+            [{"content_hashes": [self.A, self.B], "reasoning": "r"}],
+            survivors,
+            removable=set(survivors),
+            validated=set(),
+            profile="code",
+        )
+        assert [v["finding_ref"]["content_hash"] for v in verdicts] == [self.A]
+
+    def test_removal_survives_apply_verdicts(self, tmp_path, monkeypatch):
+        """The verdict file validates against the real schema and drops the copy."""
+        state = self._state(
+            tmp_path, [self._finding(self.A, "one"), self._finding(self.B, "two")]
+        )
+        self._agent(
+            monkeypatch,
+            [{"content_hashes": [self.A, self.B], "reasoning": "same bug"}],
+        )
+        pipeline._dedup_unvalidated(state)
+        (state.tmp_dir / "20-findings").mkdir()
+        pipeline.stage_cli(
+            "apply-verdicts.py",
+            "--input-dir", str(state.tmp_dir / "10-merged"),
+            "--verdicts-dir", str(state.tmp_dir / "15-validation"),
+            "--output-dir", str(state.tmp_dir / "20-findings"),
+            cwd=str(tmp_path),
+        )
+        survivors = {p.stem for p in (state.tmp_dir / "20-findings").glob("*.json")}
+        assert survivors == {"_envelope", self.A}
+
+    def test_second_resume_keeps_the_first_removals(self, tmp_path, monkeypatch):
+        state = self._state(
+            tmp_path,
+            [self._finding(h, h) for h in (self.A, self.B, self.C)],
+        )
+        self._agent(
+            monkeypatch,
+            [{"content_hashes": [self.A, self.B], "reasoning": "same"}],
+        )
+        pipeline._dedup_unvalidated(state)
+        state.run_id = "second"
+        calls = self._agent(
+            monkeypatch,
+            [{"content_hashes": [self.A, self.C], "reasoning": "same"}],
+        )
+        pipeline._dedup_unvalidated(state)
+        assert self.B not in calls[0], "a removed finding is not offered again"
+        removed = set(pipeline._verdicts_by_hash(state.tmp_dir / "15-validation"))
+        assert removed == {self.B, self.C}
+
+    def test_out_of_bucket_findings_are_not_removed(self, tmp_path, monkeypatch):
+        state = self._state(
+            tmp_path,
+            [self._finding(self.A, "one"), self._finding(self.B, "two")],
+            validate_buckets="needs-review",
+        )
+        calls = self._agent(monkeypatch, [])
+        pipeline._dedup_unvalidated(state)
+        assert calls == []
+        assert state.steps[-1] == {
+            "step": "dedup", "status": "skipped", "detail": "nothing to deduplicate"
+        }
+
+    def test_agent_failure_degrades_and_removes_nothing(self, tmp_path, monkeypatch):
+        state = self._state(
+            tmp_path, [self._finding(self.A, "one"), self._finding(self.B, "two")]
+        )
+        self._agent(monkeypatch, error="boom")
+        pipeline._dedup_unvalidated(state)
+        assert state.steps[-1]["status"] == "degraded"
+        assert not list((state.tmp_dir / "15-validation").glob("batch-dedup-*"))
+        assert any(i["kind"] == "subagent_failure" for i in state.issues)
