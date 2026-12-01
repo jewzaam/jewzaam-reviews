@@ -103,8 +103,13 @@ class TestBuildReview:
         b = r["payload"]["body"]
         assert b.startswith("Review generated with [jewzaam-reviews](https://github.com/jewzaam/jewzaam-reviews) v1.2.3 (run r9)")
         assert "Commit: abcdef1" in b
+        assert b.splitlines()[2].startswith("Severity: C = Critical, I = Important, S = Suggestion (")
         bare = self.build([finding("I0", "important")])["payload"]["body"].splitlines()[0]
         assert bare.endswith("jewzaam-reviews)")
+        assert "Assisted-by" not in self.build([finding("I0", "important")])["payload"]["body"]
+        for harness in ("codex", "claude", "opencode"):
+            body = self.build([finding("I0", "important")], doc={"run_report": {"harness": harness}})["payload"]["body"]
+            assert body.endswith(f"\n\nAssisted-by: {harness}")
 
     def test_on_behalf_of_header(self):
         b = self.build([finding("I0", "important")], doc={"schema_version": "1.2.3"}, on_behalf_of="someone")["payload"]["body"]
