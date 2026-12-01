@@ -250,9 +250,10 @@
           "enum": [
             "not_real",
             "pre_existing",
-            "positive_observation"
+            "positive_observation",
+            "duplicate"
           ],
-          "description": "Why the finding was removed. not_real = the issue does not exist or the premise is invalid. pre_existing = the issue is real but would hold at the merge base, so this PR did not introduce or expose it. positive_observation = the finding describes working code, not a problem."
+          "description": "Why the finding was removed. not_real = the issue does not exist or the premise is invalid. pre_existing = the issue is real but would hold at the merge base, so this PR did not introduce or expose it. positive_observation = the finding describes working code, not a problem. duplicate = written only by the orchestrator's dedup step, never by a validator: another finding that is kept describes the same problem."
         },
         "reasoning": {
           "type": "string",

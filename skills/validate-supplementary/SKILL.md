@@ -11,8 +11,16 @@ argument-hint: "[--validate-buckets buckets]"
 
 A normal review validates only its critical and important findings. Everything
 else lands in `Findings-review[-<scope>]-supplementary.md` with nothing having
-challenged it. This skill runs the validators over those leftovers and
-re-renders the findings files in place.
+challenged it. This skill first drops findings that duplicate another one,
+then runs the validators over what is left and re-renders the findings files
+in place.
+
+Dedup is one agent over every surviving finding. It only groups duplicates;
+the orchestrator keeps one per group — an already-validated finding over an
+unvalidated copy, then the most severe — and removes only findings that have
+no verdict yet. A removed duplicate's extra locations are not merged into the
+kept one; the removal is listed under Pipeline Decisions as
+`validator_removed[duplicate]` naming the finding kept.
 
 It does **not** review again. Lens agents are not deterministic, so a second
 review produces a different finding set — the supplementary findings the user
@@ -87,7 +95,7 @@ exits, run the same command in the **foreground** with the full
 ### 4. Relay Results
 
 The run rewrites `Findings-review[-<scope>].{json,md,-supplementary.md}` in
-place. Findings the validators remove disappear from them; rescored findings
+place. Duplicates and findings the validators remove disappear from them; rescored findings
 move between severity buckets, so a finding can leave the supplementary file
 for the main one.
 

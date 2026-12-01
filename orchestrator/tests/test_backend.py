@@ -306,6 +306,7 @@ class TestLoadResolvedSchema:
             "selector-output",
             "validation-output",
             "validation-output-simple",
+            "dedup-output",
         ):
             schema = backend.load_resolved_schema(name)
             for keyword in ("allOf", "anyOf", "oneOf"):
@@ -729,6 +730,7 @@ AGENT_FACING_SCHEMAS = (
     "selector-output",
     "validation-output",
     "validation-output-simple",
+    "dedup-output",
 )
 
 # Keywords outside the OpenAI Structured Outputs strict subset

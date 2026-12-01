@@ -161,7 +161,7 @@ class TestValidationOutputSchema:
             }))
 
     @pytest.mark.parametrize(
-        "reason", ["not_real", "pre_existing", "positive_observation"]
+        "reason", ["not_real", "pre_existing", "positive_observation", "duplicate"]
     )
     def test_remove_reasons_accepted(self, schemas_dir, reason):
         schema = _load_json(schemas_dir / "validation-output.schema.json")

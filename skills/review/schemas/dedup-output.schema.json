@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jewzaam/jewzaam-reviews/skills/review/schemas/dedup-output.schema.json",
+  "title": "Dedup Output",
+  "description": "Output of the dedup agent run by --resume-validation: groups of findings that describe the same underlying problem. The agent only proposes groups; the orchestrator decides which member of each group is kept and which are removed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "groups"
+  ],
+  "properties": {
+    "groups": {
+      "type": "array",
+      "description": "One entry per set of duplicates. Empty when no findings duplicate each other.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "content_hashes",
+          "reasoning"
+        ],
+        "properties": {
+          "content_hashes": {
+            "type": "array",
+            "description": "content_hash of every finding in the group (two or more), copied exactly from the input.",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{16,64}$"
+            }
+          },
+          "reasoning": {
+            "type": "string",
+            "pattern": "^[\\s\\S]+$",
+            "description": "The one problem every finding in the group describes."
+          }
+        }
+      }
+    }
+  }
+}
