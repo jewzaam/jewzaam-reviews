@@ -121,6 +121,22 @@ class TestBuildReview:
             body = self.build([finding("I0", "important")], doc={"run_report": {"harness": harness}})["payload"]["body"]
             assert body.endswith(f"\n\nAssisted-by: {harness}")
 
+    def test_producer_header(self):
+        b = self.build([finding("I0", "important")],
+                       doc={"producer": {"name": "review-sdp"}, "schema_version": "1.2.3",
+                            "run_id": "r9"})["payload"]["body"]
+        assert b.startswith("Review generated with review-sdp (run r9)")
+        assert "1.2.3" not in b.splitlines()[0]  # plugin version is not the producer's
+
+        b = self.build([finding("I0", "important")],
+                       doc={"producer": {"name": "review-sdp", "version": "0.4.0"}})["payload"]["body"]
+        assert b.startswith("Review generated with review-sdp v0.4.0")
+
+    def test_producer_header_on_behalf_of(self):
+        b = self.build([finding("I0", "important")],
+                       doc={"producer": {"name": "review-sdp"}}, on_behalf_of="someone")["payload"]["body"]
+        assert b.startswith("Automated review on behalf of @someone using review-sdp")
+
     def test_on_behalf_of_header(self):
         b = self.build([finding("I0", "important")], doc={"schema_version": "1.2.3"}, on_behalf_of="someone")["payload"]["body"]
         assert b.startswith("Automated review on behalf of @someone using [jewzaam-reviews](https://github.com/jewzaam/jewzaam-reviews) v1.2.3")
