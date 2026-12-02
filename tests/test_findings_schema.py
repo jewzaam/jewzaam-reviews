@@ -94,6 +94,30 @@ class TestSourceDiscrimination:
             jsonschema.validate(instance=instance, schema=schema)
 
 
+class TestProducer:
+    def test_producer_name_only_is_valid(self, schema, examples_dir: Path):
+        instance = _load_json(examples_dir / "review.valid.json")
+        instance["producer"] = {"name": "review-sdp"}
+        jsonschema.validate(instance=instance, schema=schema)
+
+    def test_producer_version_is_optional(self, schema, examples_dir: Path):
+        instance = _load_json(examples_dir / "review.valid.json")
+        instance["producer"] = {"name": "review-sdp", "version": "0.1.0"}
+        jsonschema.validate(instance=instance, schema=schema)
+
+    def test_producer_requires_name(self, schema, examples_dir: Path):
+        instance = _load_json(examples_dir / "review.valid.json")
+        instance["producer"] = {"version": "0.1.0"}
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(instance=instance, schema=schema)
+
+    def test_producer_unknown_key_rejected(self, schema, examples_dir: Path):
+        instance = _load_json(examples_dir / "review.valid.json")
+        instance["producer"] = {"name": "review-sdp", "extra": "x"}
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(instance=instance, schema=schema)
+
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 

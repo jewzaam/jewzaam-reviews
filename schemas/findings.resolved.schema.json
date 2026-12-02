@@ -819,6 +819,24 @@
       "description": "Claude Code session that launched the run. Its own spend is NOT in costs.json \u2014 the orchestrator issues no model calls and the session outlives the run \u2014 so this is a join key, not a cost. Matches the `review.orchestrating_session_id` OTEL resource attribute.",
       "type": "string"
     },
+    "producer": {
+      "description": "The skill or tool that produced this envelope, when it is not one of this plugin's own skills. `name` is free-form; `version` is optional because a producer may not have one. `post-review.py` names the producer in the posted review's provenance line instead of this plugin.",
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object",
+      "unevaluatedProperties": false
+    },
     "project": {
       "properties": {
         "name": {

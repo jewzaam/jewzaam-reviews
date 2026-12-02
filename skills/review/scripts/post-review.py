@@ -107,11 +107,18 @@ def build_review(doc, diff_lines, md, min_sev="important", sha="", submit=False,
         loose.append(f)
     ver = doc.get("schema_version")
     run = doc.get("run_id")
-    head = "Review generated with [jewzaam-reviews](https://github.com/jewzaam/jewzaam-reviews)"
+    producer = doc.get("producer") or {}
+    producer_name = str(producer.get("name") or "").strip()
+    producer_version = str(producer.get("version") or "").strip()
+    # An outside producer (e.g. review-sdp) names itself. The plugin version is
+    # not its version, so fall back to it only for this plugin's own skills.
+    label = producer_name or "[jewzaam-reviews](https://github.com/jewzaam/jewzaam-reviews)"
+    version = producer_version if producer_name else str(ver or "")
+    head = f"Review generated with {label}"
     if on_behalf_of:  # posted by another account (e.g. an agent's): name the person it is for
-        head = f"Automated review on behalf of @{on_behalf_of} using [jewzaam-reviews](https://github.com/jewzaam/jewzaam-reviews)"
-    if ver:
-        head += f" v{ver}"
+        head = f"Automated review on behalf of @{on_behalf_of} using {label}"
+    if version:
+        head += f" v{version}"
     if run:
         head += " " + run_tag(run, ids)
     counts = {}

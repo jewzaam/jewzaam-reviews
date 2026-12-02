@@ -29,6 +29,24 @@
     "project": {
       "$ref": "#/$defs/project"
     },
+    "producer": {
+      "type": "object",
+      "description": "The skill or tool that produced this envelope, when it is not one of this plugin's own skills. `name` is free-form; `version` is optional because a producer may not have one. `post-review.py` names the producer in the posted review's provenance line instead of this plugin.",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "unevaluatedProperties": false
+    },
     "scoring": {
       "enum": [
         "categorical",

@@ -99,6 +99,7 @@ def build_envelope(
     *,
     source: str,
     project: dict,
+    producer: dict | None = None,
     findings: list[dict] | None = None,
     issues: list[dict] | None = None,
     decomposition: list[dict] | None = None,
@@ -123,7 +124,8 @@ def build_envelope(
     produced it: the local ledger under .tmp-review/ is wiped by the next run.
     `intent` is why the reviewed thing exists, as the agents were given it; an
     absent key means none was available, which is a fact about the review and
-    not a defaulting opportunity.
+    not a defaulting opportunity. `producer` names an outside skill that built
+    the envelope; it is omitted for this plugin's own skills.
     """
     envelope: dict[str, Any] = {
         "schema_version": plugin_version(),
@@ -132,6 +134,8 @@ def build_envelope(
         "findings": list(findings) if findings is not None else [],
         "issues": list(issues) if issues is not None else [],
     }
+    if producer is not None:
+        envelope["producer"] = producer
     if scoring is not None:
         envelope["scoring"] = scoring
     if run_id is not None:
