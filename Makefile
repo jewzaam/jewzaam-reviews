@@ -36,9 +36,12 @@ update-plugins:  ## Update installed Claude Code and Codex plugins when availabl
 		if ! codex plugin marketplace upgrade jewzaam-reviews-marketplace; then \
 			echo "codex marketplace refresh skipped (local or non-Git marketplace)"; \
 		fi; \
-		if codex plugin list 2>/dev/null | grep -q 'jewzaam-reviews@jewzaam-reviews-marketplace'; then \
+		echo "Checking installed codex plugins (codex plugin list)…"; \
+		if codex plugin list | grep 'jewzaam-reviews@jewzaam-reviews-marketplace' >/dev/null; then \
+			echo "Removing installed codex plugin…"; \
 			codex plugin remove jewzaam-reviews@jewzaam-reviews-marketplace; \
 		fi; \
+		echo "Installing codex plugin…"; \
 		codex plugin add jewzaam-reviews@jewzaam-reviews-marketplace; \
 	else \
 		echo "codex not installed; skipped"; \
