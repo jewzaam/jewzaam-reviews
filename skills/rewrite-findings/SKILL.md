@@ -24,9 +24,10 @@ and cannot invent a finding.
 stage files cannot be rebuilt from the rendered output by this skill, and the
 CLI says so rather than starting a review nobody asked for.
 
-**Rewrite last.** `/jewzaam-reviews:validate-supplementary` and any new review
-rebuild `20-findings/` from `10-merged/`, which these edits never touch — both
-discard every edit made here.
+**Validate after a rewrite uses these edits.** `/jewzaam-reviews:validate-supplementary`
+takes `20-findings/` as its base when it exists, so edits made here are the
+findings that get validated and re-rendered. Only a new full review wipes
+`.tmp-review/` and discards them.
 
 This skill runs under both Claude Code and Codex.
 
@@ -137,8 +138,9 @@ belong to a different finding.
 
 - Never edit `Findings-*` files at the project root — the renderer owns them.
   Edit `.tmp-review/20-findings/` and re-render.
-- Never re-run pipeline stage scripts by hand, and never `--resume-validation`
-  after a rewrite: it rebuilds `20-findings/` and discards the edits.
+- Never re-run pipeline stage scripts by hand. `--resume-validation` is safe
+  after a rewrite: it validates `20-findings/` itself rather than rebuilding it
+  from `10-merged/`.
 - Never add a finding here. This skill reframes what a review found; a finding
   nothing reviewed has no evidence behind it.
 - Never invent a justification for a re-rating. Cite what the conversation

@@ -64,7 +64,9 @@ python <ORCH> --detach --resume-validation [--validate-buckets buckets]
 ```
 
 It returns immediately; the validators run as a detached process that survives
-this session.
+this session. When `20-findings/` exists, that post-verdict stage is the base,
+so edits from `/jewzaam-reviews:rewrite-findings` are what gets validated;
+otherwise the run rebuilds from `10-merged/`.
 
 Exit code 2 with a message about a missing `.tmp-review/10-merged/` means the
 findings from that run are gone — a later review wiped them. Report that and

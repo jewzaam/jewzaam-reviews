@@ -248,7 +248,8 @@ def main(argv: list[str] | None = None) -> int:
         "--resume-validation",
         action="store_true",
         help="validate the findings the last run left unchallenged, reusing "
-        f"its ./{pipeline.TMP_DIR_NAME}/10-merged/ instead of reviewing again. "
+        f"its ./{pipeline.TMP_DIR_NAME}/20-findings/ when present (else "
+        f"./{pipeline.TMP_DIR_NAME}/10-merged/) instead of reviewing again. "
         "Takes no bucket argument: it picks up every finding with no verdict "
         "yet. Fails if that directory is gone. Combines with --detach/--wait",
     )
@@ -357,8 +358,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.rerender and (args.dry_run or args.select_only or args.resume_validation):
         print(
             "error: --rerender cannot be combined with --dry-run, --select-only "
-            "or --resume-validation; it renders what those stages produce, and "
-            "re-running validation would discard the edits it renders",
+            "or --resume-validation; it renders an existing stage, so run it as "
+            "a separate command",
             file=sys.stderr,
         )
         return 2

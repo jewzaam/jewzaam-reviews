@@ -217,6 +217,18 @@ def main(argv: list[str]) -> int:
     all_issues = (
         envelope.get("issues", []) + verdict_issues + removal_issues + additional_issues
     )
+    # Re-applying recorded verdicts to a post-verdict base (20-findings during
+    # --resume-validation) recomputes removal issues that base already lists.
+    # The same removal recorded twice reads as two findings lost; keep one.
+    seen_issues: set[str] = set()
+    unique_issues: list[dict] = []
+    for issue in all_issues:
+        key = json.dumps(issue, sort_keys=True)
+        if key in seen_issues:
+            continue
+        seen_issues.add(key)
+        unique_issues.append(issue)
+    all_issues = unique_issues
     output_envelope = dict(envelope)
     output_envelope["issues"] = all_issues
 
