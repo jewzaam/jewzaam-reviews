@@ -668,7 +668,9 @@ class TestResumeValidation:
             pipeline, "stage_cli", lambda script, *a, **kw: calls.append((script, a))
         )
         monkeypatch.setattr(pipeline, "run_validators", lambda state: None)
-        monkeypatch.setattr(pipeline, "_apply_and_render", lambda state: None)
+        monkeypatch.setattr(
+            pipeline, "_apply_and_render", lambda state, stage_dir=None: None
+        )
         monkeypatch.setattr(pipeline, "_print_summary", lambda state, report: None)
         options = pipeline.Options(project_root=str(tmp_path))
         assert pipeline.run_resume_validation(options) == 0
@@ -677,6 +679,41 @@ class TestResumeValidation:
         assert args[args.index("--batch-offset") + 1] == "2"
         # Without this the first run's verdicts would be re-purchased.
         assert "--verdicts-dir" in args
+        # No post-verdict stage yet: the merged findings are the base.
+        assert args[args.index("--input-dir") + 1] == "./.tmp-review/10-merged/"
+
+    def test_rewritten_20_findings_is_the_base_when_present(
+        self, tmp_path, monkeypatch
+    ):
+        """A rewrite edits 20-findings; resume must validate that, not rebuild
+        from 10-merged and throw the edits away."""
+        tmp = self._tmp(tmp_path)
+        (tmp / "20-findings").mkdir()
+        calls = []
+        monkeypatch.setattr(
+            pipeline, "stage_cli", lambda script, *a, **kw: calls.append((script, a))
+        )
+        monkeypatch.setattr(
+            pipeline,
+            "_dedup_unvalidated",
+            lambda state, stage_dir=None: calls.append(("dedup", stage_dir)),
+        )
+        monkeypatch.setattr(pipeline, "run_validators", lambda state: None)
+        monkeypatch.setattr(
+            pipeline,
+            "_apply_and_render",
+            lambda state, stage_dir=None: calls.append(("apply", stage_dir)),
+        )
+        monkeypatch.setattr(pipeline, "_print_summary", lambda state, report: None)
+        options = pipeline.Options(project_root=str(tmp_path))
+        assert pipeline.run_resume_validation(options) == 0
+        base = tmp / "20-findings"
+        dedup_script, dedup_base = calls[0]
+        assert dedup_script == "dedup" and dedup_base == base
+        _script, args = calls[1]
+        assert args[args.index("--input-dir") + 1] == "./.tmp-review/20-findings/"
+        apply_script, apply_base = calls[2]
+        assert apply_script == "apply" and apply_base == base
 
     def test_dedup_runs_before_batching(self, tmp_path, monkeypatch):
         # Batching after dedup is what keeps removed duplicates out of the
@@ -684,13 +721,17 @@ class TestResumeValidation:
         self._tmp(tmp_path)
         order = []
         monkeypatch.setattr(
-            pipeline, "_dedup_unvalidated", lambda state: order.append("dedup")
+            pipeline,
+            "_dedup_unvalidated",
+            lambda state, stage_dir=None: order.append("dedup"),
         )
         monkeypatch.setattr(
             pipeline, "stage_cli", lambda script, *a, **kw: order.append(script)
         )
         monkeypatch.setattr(pipeline, "run_validators", lambda state: None)
-        monkeypatch.setattr(pipeline, "_apply_and_render", lambda state: None)
+        monkeypatch.setattr(
+            pipeline, "_apply_and_render", lambda state, stage_dir=None: None
+        )
         monkeypatch.setattr(pipeline, "_print_summary", lambda state, report: None)
         options = pipeline.Options(project_root=str(tmp_path))
         assert pipeline.run_resume_validation(options) == 0
@@ -703,7 +744,9 @@ class TestResumeValidation:
         monkeypatch.setattr(
             pipeline, "run_validators", lambda state: seen.update(scoring=state.options.scoring)
         )
-        monkeypatch.setattr(pipeline, "_apply_and_render", lambda state: None)
+        monkeypatch.setattr(
+            pipeline, "_apply_and_render", lambda state, stage_dir=None: None
+        )
         monkeypatch.setattr(pipeline, "_print_summary", lambda state, report: None)
         options = pipeline.Options(project_root=str(tmp_path), scoring="simple")
         assert pipeline.run_resume_validation(options) == 0

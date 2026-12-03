@@ -9,7 +9,7 @@ See the [review skill guide](docs/review/README.md) for usage and harness-specif
 | Skill | Output files | Description |
 |-------|--------------|-------------|
 | `jewzaam-reviews:review` | `Findings-review[-<scope>].{json,md,-supplementary.md}`, `Findings-intent[-<scope>].md` | Scope-aware multi-agent review via the script orchestrator; categorical with no skipped lenses by default |
-| `jewzaam-reviews:validate-supplementary` | rewrites `Findings-review[-<scope>].{json,md,-supplementary.md}` in place | Drop duplicate findings, then validate the ones the last review left unchallenged, reusing its `.tmp-review/10-merged/` |
+| `jewzaam-reviews:validate-supplementary` | rewrites `Findings-review[-<scope>].{json,md,-supplementary.md}` in place | Drop duplicate findings, then validate the ones the last review left unchallenged, reusing its prior stage (`.tmp-review/20-findings/` when present, else `10-merged/`) |
 | `jewzaam-reviews:rewrite-findings` | rewrites `Findings-review[-<scope>].{json,md,-supplementary.md}` in place | Reframe, re-rate or drop findings from the last review after digging into them, then re-render from its `.tmp-review/20-findings/` |
 | `jewzaam-reviews:standards` | `Findings-standards.{json,md,-supplementary.md}` | Audit repos against `~/source/standards/` personal standards library |
 | `jewzaam-reviews:update-pr` | `Findings-update-pr-<number>.{json,md}` | Fetch GitHub PR review comments and supplementary feedback |

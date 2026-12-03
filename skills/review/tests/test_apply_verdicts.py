@@ -175,6 +175,30 @@ class TestRemovalTrail:
             assert issue["severity"] in ("error", "warning")
             assert issue["kind"] == "finding_removed"
 
+    def test_reapplying_verdicts_does_not_duplicate_removal_trail(self, tmp_path: Path):
+        """--resume-validation re-applies recorded verdicts to 20-findings;
+        the removal trail already in that envelope must not double."""
+        verdicts = [
+            {"finding_ref": {"content_hash": "aaaaaaaaaaaaaaaa"}, "action": "confirm", "reasoning": "ok"},
+            {"finding_ref": {"content_hash": "bbbbbbbbbbbbbbbb"}, "action": "remove",
+             "remove_reason": "pre_existing", "reasoning": "at base"},
+            {"finding_ref": {"content_hash": "cccccccccccccccc"}, "action": "remove",
+             "remove_reason": "not_real", "reasoning": "line absent"},
+        ]
+        self._run_with_removals(tmp_path, verdicts)
+        out2 = tmp_path / "20-findings-2"
+        out2.mkdir()
+        result = _run([
+            "--input-dir", str(tmp_path / "20-findings"),
+            "--verdicts-dir", str(tmp_path / "15-validation"),
+            "--output-dir", str(out2),
+        ])
+        assert result.returncode == 0, result.stderr
+        envelope, kept = _load_stage(out2)
+        assert len(kept) == 1
+        trail = [i for i in envelope["issues"] if i["message"].startswith("validator_removed[")]
+        assert len(trail) == 2
+
     def test_stdout_breaks_down_removals_by_reason(self, tmp_path: Path):
         _envelope, _kept, stdout = self._run_with_removals(tmp_path, [
             {"finding_ref": {"content_hash": "aaaaaaaaaaaaaaaa"}, "action": "confirm", "reasoning": "ok"},

@@ -1320,18 +1320,23 @@ def _dedup_verdicts(
     return verdicts, unknown
 
 
-def _dedup_unvalidated(state) -> None:
+def _dedup_unvalidated(state, stage_dir: Path | None = None) -> None:
     """Remove findings that duplicate another before paying to validate them.
 
     Writes its removals as a verdict file so apply-verdicts drops them and
     batch-findings skips them, and so a later resume keeps them: anything
     written into 10-merged or 20-findings is rebuilt away.
+
+    ``stage_dir`` defaults to 10-merged; --resume-validation passes the
+    post-verdict 20-findings when it exists, so rewrites made there are the
+    findings being deduplicated.
     """
     validation_dir = state.tmp_dir / "15-validation"
+    stage_dir = stage_dir or state.tmp_dir / "10-merged"
     try:
-        _envelope, findings = load_stage_dir(state.tmp_dir / "10-merged")
+        _envelope, findings = load_stage_dir(stage_dir)
     except (OSError, ValueError) as exc:
-        state.record_step("dedup", "degraded", f"could not read 10-merged: {exc}")
+        state.record_step("dedup", "degraded", f"could not read {stage_dir.name}: {exc}")
         return
     verdicts = _verdicts_by_hash(validation_dir)
     profile = state.scope.effective_profile
@@ -1417,11 +1422,16 @@ def _dedup_unvalidated(state) -> None:
 def run_resume_validation(options: Options) -> int:
     """Validate the findings an earlier run left unchallenged.
 
-    Reuses that run's .tmp-review/10-merged/ rather than reviewing again:
-    lens agents are not deterministic, so a second full review produces a
-    different finding set, and the supplementary findings the caller just
-    read might not appear in it at all. Cheaper is a side effect; validating
-    *these* findings is the point.
+    Reuses that run's .tmp-review/10-merged/ (or its hand-edited
+    20-findings/) rather than reviewing again: lens agents are not
+    deterministic, so a second full review produces a different finding set,
+    and the findings the caller just read might not appear in it at all.
+    Cheaper is a side effect; validating *these* findings is the point.
+
+    When 20-findings/ exists it is the base, not 10-merged/: the rewrite
+    skill edits it after a review, and rebuilding from 10-merged would
+    discard those edits. Verdicts already recorded re-apply harmlessly to
+    the base (confirm/rescore are idempotent, removals are absent).
     """
     tmp_dir = Path(options.project_root) / TMP_DIR_NAME
     merged_dir = tmp_dir / "10-merged"
@@ -1459,10 +1469,16 @@ def run_resume_validation(options: Options) -> int:
     _apply_profile_override(state)
     validation_dir = tmp_dir / "15-validation"
     validation_dir.mkdir(parents=True, exist_ok=True)
+    # Prefer the post-verdict stage when it exists: it carries rewrite edits
+    # that a rebuild from 10-merged would throw away.
+    base_dir = tmp_dir / "20-findings"
+    if not base_dir.is_dir():
+        base_dir = merged_dir
+    base_arg = f"./{TMP_DIR_NAME}/{base_dir.name}/"
     offset = len(list(validation_dir.glob("batch-*-input.json")))
     batch_args = [
         "--input-dir",
-        f"./{TMP_DIR_NAME}/10-merged/",
+        base_arg,
         "--output-dir",
         f"./{TMP_DIR_NAME}/15-validation/",
         "--verdicts-dir",
@@ -1478,7 +1494,7 @@ def run_resume_validation(options: Options) -> int:
         detail = f"unvalidated findings in: {options.validate_buckets}"
     state.validated_buckets = options.validate_buckets or ",".join(SEVERITY_BUCKETS)
     try:
-        _dedup_unvalidated(state)
+        _dedup_unvalidated(state, base_dir)
         stage_cli(
             "batch-findings.py",
             *batch_args,
@@ -1488,7 +1504,7 @@ def run_resume_validation(options: Options) -> int:
             detail=detail,
         )
         run_validators(state)
-        _apply_and_render(state)
+        _apply_and_render(state, base_dir)
     except BaseException:
         _write_run_report(state)
         _write_costs(state)
@@ -1633,17 +1649,22 @@ def run_review(options: Options, selection_file: Path | None = None) -> int:
         raise
 
 
-def _apply_and_render(state: RunState) -> None:
+def _apply_and_render(state: RunState, stage_dir: Path | None = None) -> None:
     """The stages after validation: verdicts -> findings -> rendered files.
 
     Split out because --resume-validation runs exactly these and nothing
     before them; a second copy would be the thing that drifts.
+
+    ``stage_dir`` defaults to 10-merged; resume passes 20-findings when it
+    exists so rewrite edits survive the rebuild (apply-verdicts reads the
+    whole directory into memory before writing it back).
     """
     cwd = state.options.project_root
+    stage_dir = stage_dir or state.tmp_dir / "10-merged"
     stage_cli(
         "apply-verdicts.py",
         "--input-dir",
-        f"./{TMP_DIR_NAME}/10-merged/",
+        f"./{TMP_DIR_NAME}/{stage_dir.name}/",
         "--verdicts-dir",
         f"./{TMP_DIR_NAME}/15-validation/",
         "--output-dir",
@@ -1662,8 +1683,8 @@ def _render(state: RunState) -> None:
     """Render 20-findings/ to the findings files at the project root.
 
     Public to the simple path and to --rerender, which runs this and nothing
-    else: apply-verdicts rebuilds 20-findings from 10-merged, so re-running it
-    would discard the hand edits --rerender exists to render.
+    else: apply-verdicts writes 20-findings from its input stage, so re-running
+    it would discard the hand edits --rerender exists to render.
     """
     render_args = [
         "--input-dir",
