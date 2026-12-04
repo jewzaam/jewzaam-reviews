@@ -567,6 +567,24 @@ class TestOtelAttributes:
         assert "OTEL_RESOURCE_ATTRIBUTES" not in capture["kwargs"]["env"]
 
 
+class TestConfigFailure:
+    """Verified against the CLI with a nonexistent --model: is_error, subtype
+    "success", api_error_status 404, api_error_type not_found_error."""
+
+    def test_model_404_is_config(self, monkeypatch):
+        r = _cli_result(is_error=True, result="issue with the selected model",
+                        api_error_status=404, api_error_type="not_found_error")
+        _patch_run(monkeypatch, _FakeProc(json.dumps(r), returncode=1))
+        res = backend.run_agent("p", schema=None, model="deep", allowed_tools=[], cwd="/tmp")
+        assert res.error_category == "config"
+
+    def test_other_api_error_stays_agent(self, monkeypatch):
+        r = _cli_result(is_error=True, result="overloaded", api_error_status=529)
+        _patch_run(monkeypatch, _FakeProc(json.dumps(r), returncode=1))
+        res = backend.run_agent("p", schema=None, model="deep", allowed_tools=[], cwd="/tmp")
+        assert res.error_category == "agent"
+
+
 class TestBudgetStop:
     """A budget stop is the CLI exiting on its own, so unlike a SIGKILL
     timeout it still reports cost and session id. Verified against the real

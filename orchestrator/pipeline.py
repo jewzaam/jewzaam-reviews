@@ -34,14 +34,16 @@ TRACE_FILENAME = "agent-trace.jsonl"
 LOG_DIRNAME = "agent-logs"
 
 # Per-agent spend cap — the actual runaway control (Options.timeout_s is only
-# a latency backstop). Keyed by review level because measured focused lenses
-# run $0.25-$0.40 and deep lenses $2.07-$3.53, so one flat cap is either no
-# cap for focused work or too tight for deep work. The CLI enforces this
-# between turns, so real spend overshoots by up to one turn's cost. These are
-# measured Claude defaults; `REVIEW_ORCHESTRATOR_BUDGET_USD_<LEVEL>` replaces
-# one for a model priced differently. Never unset: the harvest below only
-# fires on a budget stop, and a timeout's SIGKILL loses the cost.
-BUDGET_USD_BY_REVIEW_LEVEL = {"deep": 6.0, "focused": 2.0}
+# a latency backstop). Keyed by review level. Measured 2026-11-04..2026-12-04
+# (988 child sessions, 101 runs): deep lenses never capped (93 sessions, p90
+# $2.68, max $5.66); focused lenses are the only ones that hit the old $2 cap
+# (documentation 7/81, max $1.96; observability 1/64). Focused demand was
+# censored at $2, so $3 is a first step, not a fitted bound. The CLI enforces
+# this between turns, so real spend overshoots by up to one turn's cost.
+# `REVIEW_ORCHESTRATOR_BUDGET_USD_<LEVEL>` replaces one for a model priced
+# differently. Never unset: the harvest below only fires on a budget stop, and
+# a timeout's SIGKILL loses the cost.
+BUDGET_USD_BY_REVIEW_LEVEL = {"deep": 6.0, "focused": 3.0}
 DEFAULT_BUDGET_USD = 6.0
 _BUDGET_ENV_PREFIX = "REVIEW_ORCHESTRATOR_BUDGET_USD_"
 
@@ -288,6 +290,8 @@ def _run_with_retry(state, stage, label, model, fn, schema=None, retries=2, harv
     Returns the first successful AgentResult, or the last attempt with
     `error` set when all attempts failed.
 
+    A "config" failure (model not found) is never retried either.
+
     A budget stop is never retried. Hitting the cap is evidence the agent
     was running away, and an identical retry runs away again at full price;
     the old behaviour spent three full budgets to learn nothing. Instead,
@@ -324,6 +328,8 @@ def _run_with_retry(state, stage, label, model, fn, schema=None, retries=2, harv
         attempt.error = failure_reason
         attempt.output = None
         last_attempt = attempt
+        if category == "config":
+            break  # deterministic (e.g. model 404): an identical retry cannot succeed
         if category == "budget":
             if harvest is None or not attempt.session_id:
                 break

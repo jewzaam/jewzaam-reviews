@@ -975,6 +975,32 @@ class TestBudgetHarvest:
         pipeline._run_with_retry(state, "review", "impl/full-scope", "deep", fn)
         assert len(attempts) == 3, "schema/protocol flukes are worth an identical retry"
 
+    def test_config_failure_is_not_retried(self, git_repo):
+        state = self._state(git_repo)
+        attempts = []
+
+        def fn():
+            attempts.append(1)
+            return backend.AgentResult(error="model 404", error_category="config")
+
+        result = pipeline._run_with_retry(state, "review", "impl/x", "deep", fn)
+        assert len(attempts) == 1
+        assert result.error is not None
+        assert state.costs[0].error_category == "config"
+
+    def test_schema_failure_still_makes_three_attempts(self, git_repo):
+        state = self._state(git_repo)
+        attempts = []
+
+        def fn():
+            attempts.append(1)
+            return backend.AgentResult(output={"bad": 1}, cost_usd=0.1)
+
+        pipeline._run_with_retry(
+            state, "review", "impl/x", "deep", fn, schema={"type": "object", "required": ["ok"]}
+        )
+        assert len(attempts) == 3
+
 
 class TestBudgetByReviewLevel:
     @pytest.fixture(autouse=True)
@@ -984,7 +1010,7 @@ class TestBudgetByReviewLevel:
 
     def test_review_levels_have_different_budgets(self):
         assert pipeline.budget_for("deep") == 6.0
-        assert pipeline.budget_for("focused") == 2.0
+        assert pipeline.budget_for("focused") == 3.0
 
     def test_unknown_level_gets_the_default(self):
         assert pipeline.budget_for("some-future-level") == pipeline.DEFAULT_BUDGET_USD
