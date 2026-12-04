@@ -76,7 +76,8 @@ def comment_body(f, md):
     return block
 
 
-def build_review(doc, diff_lines, md, min_sev="important", sha="", submit=False, on_behalf_of="", ids=()):
+def build_review(doc, diff_lines, md, min_sev="important", sha="", submit=False, on_behalf_of="", ids=(),
+                 automated_for=""):
     """Return {payload, posted}. payload omits `event` (PENDING) unless submit. `ids` replaces the --min filter."""
     findings = doc.get("findings") or []
     if ids:
@@ -117,6 +118,8 @@ def build_review(doc, diff_lines, md, min_sev="important", sha="", submit=False,
     head = f"Review generated with {label}"
     if on_behalf_of:  # posted by another account (e.g. an agent's): name the person it is for
         head = f"Automated review on behalf of @{on_behalf_of} using {label}"
+    if automated_for:  # --automated: no person read it before it was posted, and the reader should know
+        head = f"Automated review on behalf of @{automated_for}, posted without human review, using {label}"
     if version:
         head += f" v{version}"
     if run:
@@ -195,6 +198,9 @@ def main(argv=None):
     ap.add_argument("--on-behalf-of", default="", metavar="LOGIN",
                     help="GitHub login the review is for, when the gh user posting it is someone else (e.g. an agent account)")
     ap.add_argument("--submit", action="store_true", help="submit as a COMMENT review instead of leaving it pending")
+    ap.add_argument("--automated", action="store_true",
+                    help="say in the header that the review was posted without human review, on behalf of "
+                         "--on-behalf-of or else the gh user (for unattended posting)")
     ap.add_argument("--dry-run", action="store_true", help="print the review payload JSON and post nothing")
     a = ap.parse_args(argv)
     if not a.pr:
@@ -237,7 +243,8 @@ def main(argv=None):
     diff = "\n".join(f"+++ b/{x['filename']}\n{x['patch']}" for x in files if x.get("patch"))
     try:
         ids = tuple(dict.fromkeys(i.strip() for i in a.ids.split(",") if i.strip()))
-        rv = build_review(doc, parse_diff(diff), md, a.min, sha, a.submit, a.on_behalf_of, ids)
+        automated_for = (a.on_behalf_of or json.loads(gh(["api", "user"]))["login"]) if a.automated else ""
+        rv = build_review(doc, parse_diff(diff), md, a.min, sha, a.submit, a.on_behalf_of, ids, automated_for)
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 2

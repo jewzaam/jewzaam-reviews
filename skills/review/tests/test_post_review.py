@@ -137,6 +137,17 @@ class TestBuildReview:
                        doc={"producer": {"name": "review-sdp"}}, on_behalf_of="someone")["payload"]["body"]
         assert b.startswith("Automated review on behalf of @someone using review-sdp")
 
+    def test_automated_header(self):
+        b = self.build([finding("I0", "important")], doc={"schema_version": "1.2.3"},
+                       automated_for="me")["payload"]["body"]
+        assert b.startswith("Automated review on behalf of @me, posted without human review, using "
+                            "[jewzaam-reviews](https://github.com/jewzaam/jewzaam-reviews) v1.2.3")
+
+    def test_automated_header_keeps_run_tag(self):
+        # The run tag is what dedup looks for; --automated must not drop it.
+        b = self.build([finding("I0", "important")], doc={"run_id": "abc123"}, automated_for="me")["payload"]["body"]
+        assert b.splitlines()[0].endswith("(run abc123)")
+
     def test_on_behalf_of_header(self):
         b = self.build([finding("I0", "important")], doc={"schema_version": "1.2.3"}, on_behalf_of="someone")["payload"]["body"]
         assert b.startswith("Automated review on behalf of @someone using [jewzaam-reviews](https://github.com/jewzaam/jewzaam-reviews) v1.2.3")
@@ -238,6 +249,14 @@ class TestMain:
         state["reviews"][0]["user"]["login"] = "owner"
         assert pr.main(["--pr", self.URL, "--on-behalf-of", "Owner"]) == 0
         assert "already posted" in capsys.readouterr().out
+
+    def test_automated_names_gh_user_or_on_behalf_of(self, env, capsys):
+        assert pr.main(["--pr", self.URL, "--dry-run", "--automated"]) == 0
+        body = json.loads(capsys.readouterr().out)["body"]
+        assert body.startswith("Automated review on behalf of @Me, posted without human review, using ")
+        assert pr.main(["--pr", self.URL, "--dry-run", "--automated", "--on-behalf-of", "Owner"]) == 0
+        body = json.loads(capsys.readouterr().out)["body"]
+        assert body.startswith("Automated review on behalf of @Owner, posted without human review, using ")
 
     def test_post_pending_and_submit(self, env, capsys):
         calls, _ = env

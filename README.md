@@ -214,7 +214,7 @@ REVIEW_ORCHESTRATOR_HARNESS=codex python <plugin-root>/orchestrator/cli.py --pr 
 
 ```
 python skills/review/scripts/post-review.py [--pr https://github.com/<owner>/<repo>/pull/<n>] \
-    [--findings Findings-review.json] [--min critical|important|suggestion] [--ids C0,I2,...] [--commit <sha>] [--on-behalf-of <login>] [--submit] [--dry-run]
+    [--findings Findings-review.json] [--min critical|important|suggestion] [--ids C0,I2,...] [--commit <sha>] [--on-behalf-of <login>] [--automated] [--submit] [--dry-run]
 ```
 
 - If the envelope carries a `producer` object (an outside skill that built the findings), the header names it, `Review generated with <name> v<version>`, instead of this plugin. `producer.version` is optional; when it is absent no version is shown, and the plugin version is not substituted.
@@ -223,6 +223,7 @@ python skills/review/scripts/post-review.py [--pr https://github.com/<owner>/<re
 - The review is left **pending** by default: only you see it on GitHub until you submit it. `--submit` posts it as a plain COMMENT review. It never approves or requests changes. GitHub's "Finish your review" box can open empty and replaces the review summary when you submit, seen on both the new and the classic pull request page ([community discussion](https://github.com/orgs/community/discussions/188646)); the inline comments are kept. The script prints the summary for you to paste into that box.
 - With no critical or important findings it still posts a review saying so, with the counts of what was found: a clean result is information.
 - `--on-behalf-of <login>`: when the `gh` user posting is not the person the review is for (for example an agent account), the header names that person.
+- `--automated`: the header says the review was posted without human review: `Automated review on behalf of @<login>, posted without human review, using …`, where `<login>` is `--on-behalf-of` if given, else the `gh` user. For unattended posting, such as openshell-sandbox's `pr-autoreview`.
 - `--pr` defaults to the PR of the current branch (`gh pr view`); with none it stops and asks for `--pr`.
 - `--commit` names the commit the review was made against (default: the PR head); a warning is printed if the PR has moved on.
 - `--dry-run` prints the payload and posts nothing. Requires `gh auth login`.
