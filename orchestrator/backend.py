@@ -760,7 +760,11 @@ def run_agent(
             agent_result.error = f"agent error (exit {proc.returncode}): " + str(
                 result.get("result", "")
             )[:500]
-            agent_result.error_category = "agent"
+            # Verified against the CLI with a bogus --model: is_error, subtype
+            # "success", api_error_status 404, api_error_type not_found_error.
+            agent_result.error_category = (
+                "config" if result.get("api_error_status") == 404 else "agent"
+            )
         return _finish(agent_result, raw_result=result)
 
     if schema is not None:
