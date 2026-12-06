@@ -4,7 +4,6 @@ description: >
   Reverse-engineer C4 architecture diagrams (Context, Container, Component) and a behavioral
   specification from a codebase. Produces documentation of WHAT the system does — not how it's
   coded.
-disable-model-invocation: true
 allowed-tools:
   # A: !-injection coverage (load-bearing)
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/**)
