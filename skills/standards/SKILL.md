@@ -1,7 +1,6 @@
 ---
 name: standards
 description: Audit a repository for conformance with coding standards. Discovers standards from explicit paths, repo-local docs/standards/, or ~/source/standards/. Spawns one agent per standards subdomain, reports applicability and gaps as a Findings-standards.json handoff consumable by /apply-review. Use when the user asks to check, audit, or validate a codebase against a standards library.
-disable-model-invocation: true
 argument-hint: "[standards-path...] [context...]"
 allowed-tools:
   # A: !-injection coverage (load-bearing)
