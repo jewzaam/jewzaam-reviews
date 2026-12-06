@@ -1,7 +1,6 @@
 ---
 name: review
 description: Perform a scope-aware multi-agent codebase review via the script orchestrator. A selector agent picks applicable review lenses from the diff or repo shape, lens agents review in parallel, validators adversarially check critical/important findings, and deterministic scripts handle everything else. Use when the user asks to review, assess, audit, or evaluate a codebase or project. Defaults to categorical scoring with no skipped lenses; pass -i or --interactive to choose options.
-disable-model-invocation: true
 argument-hint: "[PR-number] [--base branch] [-i|--interactive] [--scoring categorical|simple] [--profile code|docs] [--validate-buckets buckets] [guidance text...]"
 ---
 
