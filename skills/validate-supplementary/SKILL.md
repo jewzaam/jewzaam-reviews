@@ -1,7 +1,6 @@
 ---
 name: validate-supplementary
 description: Adversarially validate the review findings the last run left unchallenged — the suggestion and needs-review findings in Findings-review-supplementary.md. Reuses the previous run's intermediate state instead of reviewing again. Use when the user asks to validate, challenge, verify, or check the supplementary findings, or to finish validating a review.
-disable-model-invocation: true
 argument-hint: "[--validate-buckets buckets]"
 ---
 

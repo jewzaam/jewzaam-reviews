@@ -1,7 +1,6 @@
 ---
 name: refine
 description: Iteratively refine a codebase without changing user-facing behavior. Runs jewzaam-reviews:review in sub-agents, has the orchestrating agent decide which validated findings preserve behavior, applies only those via jewzaam-reviews:apply-review sub-agents, repeats until converged, then finishes with one jewzaam-reviews:standards pass. No user interaction, no commits. Use when the user asks to refine, polish, clean up or optimize a codebase through review-and-fix iterations.
-disable-model-invocation: true
 argument-hint: "[--max-iterations N] [guidance...]"
 ---
 
