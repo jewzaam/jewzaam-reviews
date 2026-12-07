@@ -71,10 +71,8 @@ it finishes. Never wait on a sub-agent in the foreground or sleep-poll for one.
 - `<PLUGIN_ROOT>` is two directories above this `SKILL.md` (this file's own
   location; `${CLAUDE_PLUGIN_ROOT}` where the host sets it).
 - How sub-agents run this plugin's skills:
-  - `jewzaam-reviews:review` and `jewzaam-reviews:standards` set
-    `disable-model-invocation`, so their sub-agent reads
-    `<PLUGIN_ROOT>/skills/<name>/SKILL.md` and follows it.
-  - `jewzaam-reviews:apply-review` is invoked as a skill where the host allows it;
+  - `jewzaam-reviews:review`, `jewzaam-reviews:standards` and
+    `jewzaam-reviews:apply-review` are invoked as skills where the host allows it;
     otherwise its sub-agent reads the `SKILL.md` and follows it.
   - A followed `SKILL.md` with `` !`command` `` pre-fetch lines
     (`jewzaam-reviews:apply-review`, `jewzaam-reviews:standards`) has each of those
