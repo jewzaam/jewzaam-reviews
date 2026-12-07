@@ -1,7 +1,6 @@
 ---
 name: rewrite-findings
 description: Rewrite the findings of the last review — retitle a truncated or misleading heading, reword what a finding says, re-rate it, or drop one the digging disproved — then re-render Findings-review[-<scope>].{json,md}. Use when the user asks to rewrite, reframe, retitle, reword, correct, re-rate or remove review findings after discussing them.
-disable-model-invocation: true
 argument-hint: "[which findings, and what to change]"
 ---
 
