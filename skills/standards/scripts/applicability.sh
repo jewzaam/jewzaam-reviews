@@ -8,7 +8,7 @@
 # Discovery cascade (first match wins):
 #   1. Explicit paths — directories/files passed as arguments
 #   2. Repo-local — docs/standards/ in the current repo
-#   3. External — ~/source/standards/ (owner-gated: jewzaam/nmalik)
+#   3. External — ~/source/standards/ (owner-gated: jewzaam/nmalik/thelenorith)
 #
 # Arguments ($1): space-separated tokens. Each token that is an existing
 #   directory or file is a standards source. Tokens after the last file/dir
@@ -283,7 +283,7 @@ owner=${url%/*}
 owner=${owner##*[/:]}
 
 case "$owner" in
-  jewzaam|nmalik) ;;
+  jewzaam|nmalik|thelenorith) ;;
   *) echo "NOT_APPLICABLE: origin owner '$owner' is not a user-owned repo"; exit 0 ;;
 esac
 
